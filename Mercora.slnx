@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Mercora.Api/Mercora.Api.csproj" />
+    <Project Path="src/Mercora.Application/Mercora.Application.csproj" />
+    <Project Path="src/Mercora.Domain/Mercora.Domain.csproj" />
+    <Project Path="src/Mercora.Infrastructure/Mercora.Infrastructure.csproj" />
+    <Project Path="src/Mercora.Worker/Mercora.Worker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Mercora.Application.Tests/Mercora.Application.Tests.csproj" />
+    <Project Path="tests/Mercora.Architecture.Tests/Mercora.Architecture.Tests.csproj" />
+    <Project Path="tests/Mercora.Domain.Tests/Mercora.Domain.Tests.csproj" />
+    <Project Path="tests/Mercora.Integration.Tests/Mercora.Integration.Tests.csproj" />
+  </Folder>
+</Solution>

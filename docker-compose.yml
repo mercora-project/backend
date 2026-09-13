@@ -1,0 +1,74 @@
+services:
+
+  postgres:
+    image: postgres:18-alpine
+    container_name: mercora-postgres
+    environment:
+      POSTGRES_DB: mercora
+      POSTGRES_USER: mercora
+      POSTGRES_PASSWORD: mercora_dev_password
+      # Identifier columns use COLLATE "C"; keep the DB default sane for text search.
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8"
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mercora -d mercora"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.1
+    container_name: mercora-elasticsearch
+    environment:
+      discovery.type: single-node
+      # Local development only. Never disable security outside dev.
+      xpack.security.enabled: "false"
+      xpack.security.http.ssl.enabled: "false"
+      ES_JAVA_OPTS: "-Xms1g -Xmx1g"
+    ports:
+      - "9200:9200"
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9200/_cluster/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:8-alpine
+    container_name: mercora-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Phase 3: object storage for generated CSV exports and archived raw payloads.
+  # The scaffold ships a filesystem IBlobStore; swap in an S3 implementation to use this.
+  minio:
+    image: minio/minio:latest
+    container_name: mercora-minio
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: mercora
+      MINIO_ROOT_PASSWORD: mercora_dev_password
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio-data:/data
+
+volumes:
+  postgres-data:
+  elasticsearch-data:
+  redis-data:
+  minio-data:

@@ -1,0 +1,55 @@
+## Build results and artifacts
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+
+## Visual Studio / JetBrains Rider
+.vs/
+.idea/
+*.user
+*.userosscache
+*.suo
+*.userprefs
+*.sln.docstates
+
+## Visual Studio Code
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+*.code-workspace
+
+## User-specific & local configuration
+appsettings.Local.json
+appsettings.*.local.json
+*.local.json
+.env
+.env.*
+!.env.example
+
+## Test results & coverage
+[Tt]est[Rr]esult*/
+TestResults/
+coverage/
+*.cobertura.xml
+*.coverage
+*.coveragexml
+
+## Local persistent volumes and data
+postgres-data/
+elasticsearch-data/
+redis-data/
+minio-data/
+*.sqlite
+*.db
+
+## OS-generated files
+.DS_Store
+Thumbs.db
+ehthumbs.db
+
+## Crash & memory dumps
+*.dmp
+*.dump

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>dotnet-Mercora.Worker-99e4cfb7-74ff-4d41-91f9-3d6ef0e637e9</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Mercora.Application\Mercora.Application.csproj" />
+    <ProjectReference Include="..\Mercora.Infrastructure\Mercora.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>
