@@ -25,4 +25,7 @@ internal sealed class FakeUserRepository : IUserRepository
 
     public Task<User?> GetByEmailAsync(string normalizedEmail, CancellationToken cancellationToken)
         => Task.FromResult(Added.FirstOrDefault(user => user.Email == normalizedEmail));
+
+    public Task<User?> GetByIdAsync(long id, CancellationToken cancellationToken)
+        => Task.FromResult(Added.FirstOrDefault(user => user.Id == id));
 }

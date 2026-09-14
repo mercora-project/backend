@@ -34,4 +34,7 @@ internal sealed class UserRepository(AppDbContext context) : IUserRepository
 
     public Task<User?> GetByEmailAsync(string normalizedEmail, CancellationToken cancellationToken)
         => context.Users.FirstOrDefaultAsync(user => user.Email == normalizedEmail, cancellationToken);
+
+    public Task<User?> GetByIdAsync(long id, CancellationToken cancellationToken)
+        => context.Users.FirstOrDefaultAsync(user => user.Id == id, cancellationToken);
 }
