@@ -1,4 +1,7 @@
+using System.Security.Claims;
 using Mercora.Api.Extensions;
+using Mercora.Application.Users.ForgotPassword;
+using Mercora.Application.Users.GetCurrentUser;
 using Mercora.Application.Users.LoginUser;
 using Mercora.Application.Users.RegisterUser;
 using Mercora.Application.Users.ResetPassword;
@@ -12,8 +15,9 @@ public static class UserEndpoints
         var group = app.MapGroup("/users").WithTags("Users");
 
         group.MapPost("/", RegisterAsync);
+        group.MapGet("/me", GetMeAsync).RequireAuthorization();
         group.MapPost("/login", LoginAsync);
-        // group.MapPost("/forgot-password", ForgotPasswordAsync);
+        group.MapPost("/forgot-password", ForgotPasswordAsync);
         group.MapPost("/reset-password", ResetPasswordAsync);
     }
 
@@ -41,6 +45,18 @@ public static class UserEndpoints
             : result.Error.ToResult();
     }
 
+    private static async Task<IResult> ForgotPasswordAsync(
+        ForgotPasswordCommand command,
+        ForgotPasswordHandler handler,
+        CancellationToken cancellationToken)
+    {
+        var result = await handler.HandleAsync(command, cancellationToken);
+
+        return result.IsSuccess
+            ? TypedResults.Ok()
+            : result.Error.ToResult();
+    }
+
     private static async Task<IResult> ResetPasswordAsync(
         ResetPasswordCommand command,
         ResetPasswordHandler handler,
@@ -50,6 +66,25 @@ public static class UserEndpoints
 
         return result.IsSuccess
             ? TypedResults.Ok()
+            : result.Error.ToResult();
+    }
+
+    private static async Task<IResult> GetMeAsync(
+        ClaimsPrincipal claims,
+        GetCurrentUserHandler handler,
+        CancellationToken cancellationToken)
+    {
+       var userIdString = claims.FindFirstValue(ClaimTypes.NameIdentifier) ?? claims.FindFirstValue("sub");
+
+       if (!long.TryParse(userIdString, out var userId))
+       {
+            return TypedResults.Unauthorized();
+       }
+
+        var result = await handler.HandleAsync(new GetCurrentUserQuery(userId), cancellationToken);
+
+        return result.IsSuccess
+            ? TypedResults.Ok(result.Value)
             : result.Error.ToResult();
     }
 }

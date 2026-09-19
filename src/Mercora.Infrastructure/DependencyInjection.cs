@@ -1,4 +1,5 @@
 using Mercora.Application.Abstractions;
+using Mercora.Infrastructure.Email;
 using Mercora.Infrastructure.Persistence;
 using Mercora.Infrastructure.Persistence.Repositories;
 using Mercora.Infrastructure.Security;
@@ -17,6 +18,7 @@ public static class DependencyInjection
         => services
             .AddTime()
             .AddSecurity(configuration)
+            .AddEmail(configuration)
             .AddPersistence(configuration);
 
     private static IServiceCollection AddTime(this IServiceCollection services)
@@ -33,6 +35,16 @@ public static class DependencyInjection
         services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
         services.AddSingleton<ITokenProvider, JwtTokenProvider>();
         services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
+
+        return services;
+    }
+
+    private static IServiceCollection AddEmail(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        services.Configure<SmtpOptions>(configuration.GetSection(SmtpOptions.SectionName));
+        services.AddSingleton<IEmailService, SmtpEmailService>();
 
         return services;
     }

@@ -7,8 +7,25 @@ namespace Mercora.Application.Tests.Fakes;
 internal sealed class FakeUserRepository : IUserRepository
 {
     private readonly HashSet<string> _emails;
+    private long _nextId = 1;
+
+    public FakeUserRepository()
+    {
+        _emails = [];
+    }
 
     public FakeUserRepository(params string[] existingEmails) => _emails = [.. existingEmails];
+
+    public FakeUserRepository(params User[] existingUsers)
+    {
+        _emails = [];
+        foreach (var user in existingUsers)
+        {
+            AssignIdIfZero(user);
+            Added.Add(user);
+            _emails.Add(user.Email);
+        }
+    }
 
     public List<User> Added { get; } = [];
 
@@ -17,6 +34,7 @@ internal sealed class FakeUserRepository : IUserRepository
 
     public Task<Result> AddAsync(User user, CancellationToken cancellationToken)
     {
+        AssignIdIfZero(user);
         Added.Add(user);
         _emails.Add(user.Email);
 
@@ -28,4 +46,16 @@ internal sealed class FakeUserRepository : IUserRepository
 
     public Task<User?> GetByIdAsync(long id, CancellationToken cancellationToken)
         => Task.FromResult(Added.FirstOrDefault(user => user.Id == id));
+
+    private void AssignIdIfZero(User user)
+    {
+        if (user.Id == 0)
+        {
+            typeof(Entity).GetProperty("Id")!.SetValue(user, _nextId++);
+        }
+        else if (user.Id >= _nextId)
+        {
+            _nextId = user.Id + 1;
+        }
+    }
 }
