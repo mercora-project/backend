@@ -1,6 +1,10 @@
 namespace Mercora.Domain.Common;
 
-public abstract class Entity
+public abstract class Entity<TId>
 {
-    public long Id { get; protected set; }
+    public TId Id { get; protected set; } = default!;
+}
+
+public abstract class Entity : Entity<long>
+{
 }

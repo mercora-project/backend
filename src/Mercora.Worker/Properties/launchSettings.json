@@ -8,5 +8,8 @@
         "DOTNET_ENVIRONMENT": "Development"
       }
     }
-  }
+  },
+  "ConnectionStrings": {
+    "Postgres": "Host=localhost;Port=5432;Database=mercora;Username=mercora;Password=mercora_dev_password"
+  },
 }

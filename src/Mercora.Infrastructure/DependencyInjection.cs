@@ -1,4 +1,5 @@
 using Mercora.Application.Abstractions;
+using Mercora.Infrastructure.Billing;
 using Mercora.Infrastructure.Email;
 using Mercora.Infrastructure.Persistence;
 using Mercora.Infrastructure.Persistence.Repositories;
@@ -35,6 +36,7 @@ public static class DependencyInjection
         services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
         services.AddSingleton<ITokenProvider, JwtTokenProvider>();
         services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
+        services.AddScoped<IApiKeyValidator, ApiKeyValidator>();
 
         return services;
     }
@@ -60,6 +62,19 @@ public static class DependencyInjection
         services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IPasswordResetTokenRepository, PasswordResetTokenRepository>();
+        services.AddScoped<IStoreListingRepository, StoreListingRepository>();
+        services.AddScoped<IStoreRepository, StoreRepository>();
+        services.AddScoped<ICanonicalProductRepository, CanonicalProductRepository>();
+        services.AddScoped<IQuotaService, QuotaService>();
+        services.Configure<Search.ElasticsearchOptions>(configuration.GetSection(Search.ElasticsearchOptions.SectionName));
+        services.AddScoped<Search.ElasticsearchProductSearchService>();
+        services.AddScoped<IProductSearchService>(sp => sp.GetRequiredService<Search.ElasticsearchProductSearchService>());
+        services.AddScoped<IProductIndexService>(sp => sp.GetRequiredService<Search.ElasticsearchProductSearchService>());
+
+        services.AddScoped<IBulkListingIngestionService, Ingestion.PostgresBulkListingIngestionService>();
+        services.AddSingleton<IListingIngestionQueue, Ingestion.RedisListingIngestionQueue>();
+
+        services.AddSingleton<ICacheService, Caching.MemoryCacheService>();
 
         return services;
     }

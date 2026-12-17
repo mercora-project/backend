@@ -18,6 +18,12 @@ public static class DependencyInjection
         services.AddScoped<ResetPasswordHandler>();
         services.AddScoped<ForgotPasswordHandler>();
         services.AddScoped<GetCurrentUserHandler>();
+        services.AddScoped<Billing.ClaimCreditPackageHandler>();
+        services.AddScoped<Catalog.IngestStoreListing.IngestStoreListingHandler>();
+        services.AddScoped<Catalog.ResolveListingMatch.ResolveListingMatchHandler>();
+        services.AddScoped<Catalog.GetCanonicalProduct.GetCanonicalProductByIdHandler>();
+        services.AddScoped<Catalog.SearchProducts.SearchProductsHandler>();
+        services.AddScoped<Catalog.GetProductPriceHistory.GetProductPriceHistoryHandler>();
 
         return services;
     }

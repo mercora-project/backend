@@ -39,6 +39,9 @@ Api  search / filter / facet  -> IProductSearch   -> Elasticsearch
 PostgreSQL is the single source of truth. Elasticsearch is a disposable index rebuilt from
 Postgres, fed by the outbox — so the index can lag but can never diverge permanently.
 
+For the complete schema, entity resolution pipeline, and change-point price tracking specification, see [Database Design & Architecture](docs/database-design.md) and the comprehensive [Project Memory & Master Blueprint](docs/MERCORA_PROJECT_MEMORY.md).
+
+
 ## Running locally
 
 ```bash

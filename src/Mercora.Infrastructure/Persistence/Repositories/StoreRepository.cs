@@ -1,0 +1,18 @@
+using Mercora.Application.Abstractions;
+using Mercora.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
+
+namespace Mercora.Infrastructure.Persistence.Repositories;
+
+public sealed class StoreRepository(AppDbContext dbContext) : IStoreRepository
+{
+    public async Task<IReadOnlyList<Store>> GetAllAsync(CancellationToken cancellationToken)
+    {
+        return await dbContext.Stores.AsNoTracking().Where(s => s.IsActive).ToListAsync(cancellationToken);
+    }
+
+    public async Task<Store?> GetByIdAsync(Guid id, CancellationToken cancellationToken)
+    {
+        return await dbContext.Stores.AsNoTracking().FirstOrDefaultAsync(s => s.Id == id, cancellationToken);
+    }
+}
