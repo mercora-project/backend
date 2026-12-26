@@ -20,35 +20,50 @@ public sealed class GetCanonicalProductByIdHandler(
         }
 
         var targetCurrency = string.IsNullOrWhiteSpace(query.Currency) ? "AED" : query.Currency.Trim().ToUpperInvariant();
-        var cacheKey = $"canonical_product:{query.Id}:{targetCurrency}";
+        var countryFilter = ParseCountryFilter(query.Country);
+        var cacheKey = countryFilter.Count == 0
+            ? $"canonical_product:{query.Id}:{targetCurrency}"
+            : $"canonical_product:{query.Id}:{targetCurrency}:{string.Join(",", countryFilter.OrderBy(c => c, StringComparer.OrdinalIgnoreCase))}";
+
         var cached = await cacheService.GetAsync<GetCanonicalProductByIdResponse>(cacheKey, cancellationToken);
         if (cached is not null)
         {
             return Result.Ok(cached);
         }
 
-        var product = await canonicalProducts.GetByIdAsync(query.Id, cancellationToken);
+        var product = await canonicalProducts.GetActiveByIdResolvingMergeAsync(query.Id, cancellationToken);
         if (product is null)
         {
             return Result.Fail<GetCanonicalProductByIdResponse>(Error.NotFound("Canonical product not found."));
         }
 
-        var listings = await canonicalProducts.GetListingsForCanonicalProductAsync(query.Id, cancellationToken);
+        var allListings = await canonicalProducts.GetListingsForCanonicalProductAsync(product.Id, cancellationToken);
 
-        IReadOnlyDictionary<Guid, Mercora.Domain.Entities.Store> stores = storeRepository is not null
+        IReadOnlyDictionary<Guid, Domain.Entities.Store> stores = storeRepository is not null
             ? (await storeRepository.GetAllAsync(cancellationToken)).ToDictionary(s => s.Id)
-            : new Dictionary<Guid, Mercora.Domain.Entities.Store>();
+            : new Dictionary<Guid, Domain.Entities.Store>();
 
-        var inStockPrices = listings
+        var listings = countryFilter.Count == 0
+            ? allListings
+            : allListings
+                .Where(l => stores.TryGetValue(l.StoreId, out var store) && countryFilter.Contains(store.CountryCode))
+                .ToList();
+
+        var inStockPricesAed = listings
             .Where(l => l.InStock && l.CurrentPriceAed.HasValue)
             .Select(l => l.CurrentPriceAed!.Value)
             .ToList();
 
-        decimal? lowestPrice = inStockPrices.Count > 0 ? inStockPrices.Min() : null;
-        decimal? highestPrice = inStockPrices.Count > 0 ? inStockPrices.Max() : null;
+        var inStockPricesTarget = listings
+            .Where(l => l.InStock && l.CurrentPrice.HasValue)
+            .Select(l => ExchangeRateHelper.Convert(l.CurrentPrice!.Value, l.Currency, targetCurrency))
+            .ToList();
 
-        var lowestConverted = lowestPrice.HasValue ? ExchangeRateHelper.Convert(lowestPrice.Value, "AED", targetCurrency) : (decimal?)null;
-        var highestConverted = highestPrice.HasValue ? ExchangeRateHelper.Convert(highestPrice.Value, "AED", targetCurrency) : (decimal?)null;
+        decimal? lowestPrice = inStockPricesAed.Count > 0 ? inStockPricesAed.Min() : null;
+        decimal? highestPrice = inStockPricesAed.Count > 0 ? inStockPricesAed.Max() : null;
+
+        decimal? lowestConverted = inStockPricesTarget.Count > 0 ? inStockPricesTarget.Min() : null;
+        decimal? highestConverted = inStockPricesTarget.Count > 0 ? inStockPricesTarget.Max() : null;
 
         decimal? disparity = highestConverted.HasValue && highestConverted.Value > 0 && lowestConverted.HasValue
             ? Math.Round(((highestConverted.Value - lowestConverted.Value) / highestConverted.Value) * 100m, 1)
@@ -59,8 +74,9 @@ public sealed class GetCanonicalProductByIdHandler(
             stores.TryGetValue(l.StoreId, out var store);
             var storeName = store?.Name ?? "Partner Store";
             var storeDomain = store?.Domain ?? "";
-            var curPrice = l.CurrentPriceAed.HasValue ? ExchangeRateHelper.Convert(l.CurrentPriceAed.Value, "AED", targetCurrency) : (decimal?)null;
-            var origPrice = l.OriginalPriceAed.HasValue ? ExchangeRateHelper.Convert(l.OriginalPriceAed.Value, "AED", targetCurrency) : (decimal?)null;
+            var countryCode = store?.CountryCode ?? "AE";
+            var curPrice = l.CurrentPrice.HasValue ? ExchangeRateHelper.Convert(l.CurrentPrice.Value, l.Currency, targetCurrency) : (decimal?)null;
+            var origPrice = l.OriginalPrice.HasValue ? ExchangeRateHelper.Convert(l.OriginalPrice.Value, l.Currency, targetCurrency) : (decimal?)null;
 
             return new CanonicalListingItem(
                 l.Id,
@@ -78,7 +94,8 @@ public sealed class GetCanonicalProductByIdHandler(
                 l.LastCrawledAt,
                 targetCurrency,
                 curPrice,
-                origPrice);
+                origPrice,
+                countryCode);
         }).ToList();
 
         var response = new GetCanonicalProductByIdResponse(
@@ -102,5 +119,18 @@ public sealed class GetCanonicalProductByIdHandler(
         await cacheService.SetAsync(cacheKey, response, CacheDuration, cancellationToken);
 
         return Result.Ok(response);
+    }
+
+    private static HashSet<string> ParseCountryFilter(string? country)
+    {
+        if (string.IsNullOrWhiteSpace(country))
+        {
+            return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        return country
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(c => c.ToUpperInvariant())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 }

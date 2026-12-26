@@ -1,4 +1,5 @@
 using Mercora.Domain.Entities;
+using Mercora.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -30,6 +31,17 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
             .HasMaxLength(255)
             .IsRequired();
 
+        builder.Property(u => u.OrganizationId)
+            .HasColumnName("organization_id");
+
+        builder.Property(u => u.Role)
+            .HasColumnName("role")
+            .HasConversion<string>()
+            .HasMaxLength(20)
+            .HasDefaultValue(UserRole.Member)
+            .HasSentinel((UserRole)0)
+            .IsRequired();
+
         builder.Property(u => u.IsActive)
             .HasColumnName("is_active")
             .IsRequired();
@@ -42,8 +54,16 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
             .HasColumnName("updated_at")
             .IsRequired();
 
+        builder.HasOne<Organization>()
+            .WithMany()
+            .HasForeignKey(u => u.OrganizationId)
+            .OnDelete(DeleteBehavior.SetNull);
+
         builder.HasIndex(u => u.Email)
             .IsUnique()
             .HasDatabaseName("ix_users_email");
+
+        builder.HasIndex(u => u.OrganizationId)
+            .HasDatabaseName("idx_users_organization_id");
     }
 }

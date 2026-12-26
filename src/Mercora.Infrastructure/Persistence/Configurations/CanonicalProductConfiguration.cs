@@ -1,4 +1,5 @@
 using Mercora.Domain.Entities;
+using Mercora.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -28,8 +29,7 @@ public sealed class CanonicalProductConfiguration : IEntityTypeConfiguration<Can
 
         builder.Property(p => p.Brand)
             .HasColumnName("brand")
-            .HasMaxLength(100)
-            .IsRequired();
+            .HasMaxLength(100);
 
         builder.Property(p => p.Model)
             .HasColumnName("model")
@@ -54,6 +54,17 @@ public sealed class CanonicalProductConfiguration : IEntityTypeConfiguration<Can
             .HasDefaultValue("{}")
             .IsRequired();
 
+        builder.Property(p => p.Status)
+            .HasColumnName("status")
+            .HasConversion<string>()
+            .HasMaxLength(20)
+            .HasDefaultValue(CanonicalProductStatus.Active)
+            .HasSentinel((CanonicalProductStatus)0)
+            .IsRequired();
+
+        builder.Property(p => p.MergedIntoId)
+            .HasColumnName("merged_into_id");
+
         builder.Property(p => p.CreatedAt)
             .HasColumnName("created_at")
             .IsRequired();
@@ -61,6 +72,11 @@ public sealed class CanonicalProductConfiguration : IEntityTypeConfiguration<Can
         builder.Property(p => p.UpdatedAt)
             .HasColumnName("updated_at")
             .IsRequired();
+
+        builder.HasOne<CanonicalProduct>()
+            .WithMany()
+            .HasForeignKey(p => p.MergedIntoId)
+            .OnDelete(DeleteBehavior.SetNull);
 
         builder.HasIndex(p => p.MasterSku)
             .IsUnique()
@@ -75,5 +91,11 @@ public sealed class CanonicalProductConfiguration : IEntityTypeConfiguration<Can
         builder.HasIndex(p => p.NormalizedSpecsJson)
             .HasMethod("gin")
             .HasDatabaseName("idx_canonical_normalized_specs");
+
+        builder.HasIndex(p => p.Status)
+            .HasDatabaseName("idx_canonical_status");
+
+        builder.HasIndex(p => p.MergedIntoId)
+            .HasDatabaseName("idx_canonical_merged_into");
     }
 }

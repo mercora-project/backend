@@ -190,8 +190,111 @@ public class ResolveListingMatchHandlerTests
         result.IsSuccess.ShouldBeTrue();
         result.Value.CreatedNewCanonical.ShouldBeTrue();
         result.Value.CanonicalProductId.ShouldNotBeNull();
+        result.Value.MatchAlgorithm.ShouldBe(MatchAlgorithm.NewCanonical);
         canonicalRepo.Products.Count.ShouldBe(1);
         canonicalRepo.Products[0].Title.ShouldBe("Brand New Exotic Smartphone X1");
         canonicalRepo.Products[0].Brand.ShouldBe("Exotic");
+    }
+
+    [Fact]
+    public async Task Tier1_matches_via_identifiers_table_and_respects_exclusions()
+    {
+        var listingRepo = new FakeStoreListingRepository();
+        var canonicalRepo = new FakeCanonicalProductRepository();
+        var searchService = new FakeProductSearchService();
+        var timeProvider = new FixedTimeProvider(Now);
+
+        var excludedCanonical = CanonicalProduct.Create(
+            "MERC-EXCL-1", "Wrong Product", "Apple", "16", "0195949826315", null, null, "{}", Now).Value;
+        var validCanonical = CanonicalProduct.Create(
+            "MERC-VALID-2", "Right Product", "Apple", "16 Pro", null, null, null, "{}", Now).Value;
+
+        canonicalRepo.Products.Add(excludedCanonical);
+        canonicalRepo.Products.Add(validCanonical);
+        canonicalRepo.Identifiers.Add(CanonicalProductIdentifier.Create(
+            excludedCanonical.Id, ProductIdentifierType.Gtin, "0195949826315", "Apple", Now).Value);
+
+        var listing = StoreListing.Create(
+            Guid.NewGuid(),
+            "SKU-EX",
+            "https://store.ae/ex",
+            "Unique Apple Item",
+            "Apple",
+            4999m,
+            null,
+            true,
+            "Amazon.ae",
+            true,
+            "{\"gtin\":\"0195949826315\",\"stock_qty\":5,\"specs\":{\"storage\":\"512GB\"}}",
+            Now).Value;
+        listingRepo.Listings.Add(listing);
+
+        canonicalRepo.Exclusions.Add(ListingMatchExclusion.Create(listing.Id, excludedCanonical.Id, "Mismatch", Now).Value);
+
+        var handler = new ResolveListingMatchHandler(
+            new ResolveListingMatchValidator(),
+            listingRepo,
+            canonicalRepo,
+            searchService,
+            timeProvider);
+
+        var result = await handler.HandleAsync(new ResolveListingMatchCommand(listing.Id), CancellationToken.None);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.CreatedNewCanonical.ShouldBeTrue();
+        result.Value.MatchAlgorithm.ShouldBe(MatchAlgorithm.NewCanonical);
+        var created = canonicalRepo.Products.Single(p => p.Id == result.Value.CanonicalProductId);
+        created.Id.ShouldNotBe(excludedCanonical.Id);
+        created.NormalizedSpecsJson.ShouldContain("512GB");
+        created.NormalizedSpecsJson.ShouldNotContain("stock_qty");
+    }
+
+    [Fact]
+    public async Task Tier2_skips_mpn_matching_when_brand_is_null_and_creates_unbranded_canonical()
+    {
+        var listingRepo = new FakeStoreListingRepository();
+        var canonicalRepo = new FakeCanonicalProductRepository();
+        var searchService = new FakeProductSearchService();
+        var timeProvider = new FixedTimeProvider(Now);
+
+        var branded = CanonicalProduct.Create(
+            "MERC-BR-1", "Branded Adapter", "Anker", "A1", null, "MPN-123", null, "{}", Now).Value;
+        canonicalRepo.Products.Add(branded);
+        canonicalRepo.Identifiers.Add(CanonicalProductIdentifier.Create(
+            branded.Id, ProductIdentifierType.Mpn, "MPN-123", "Anker", Now).Value);
+
+        var unbrandedListing = StoreListing.Create(
+            Guid.NewGuid(),
+            "SKU-UNBR",
+            "https://hypermax.com.om/p/1",
+            "Power Adapter",
+            null,
+            12.500m,
+            null,
+            true,
+            "HyperMax",
+            false,
+            "{\"mpn\":\"MPN-123\",\"object_id\":\"obj-1\",\"images\":[\"https://img.example/a.jpg\"]}",
+            Now,
+            currency: "OMR").Value;
+        listingRepo.Listings.Add(unbrandedListing);
+
+        var handler = new ResolveListingMatchHandler(
+            new ResolveListingMatchValidator(),
+            listingRepo,
+            canonicalRepo,
+            searchService,
+            timeProvider);
+
+        var result = await handler.HandleAsync(new ResolveListingMatchCommand(unbrandedListing.Id), CancellationToken.None);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.CreatedNewCanonical.ShouldBeTrue();
+        var created = canonicalRepo.Products.Single(p => p.Id == result.Value.CanonicalProductId);
+        created.Brand.ShouldBeNull();
+        created.Mpn.ShouldBe("MPN-123");
+        created.NormalizedSpecsJson.ShouldContain("images");
+        created.NormalizedSpecsJson.ShouldNotContain("object_id");
+        canonicalRepo.Identifiers.Any(i => i.CanonicalProductId == created.Id && i.IdentifierType == ProductIdentifierType.Mpn).ShouldBeTrue();
     }
 }

@@ -11,7 +11,7 @@ public sealed class ListingPricePeriod : Entity<long>
     private ListingPricePeriod(
         Guid storeListingId,
         string currency,
-        decimal price,
+        decimal? price,
         decimal? originalPrice,
         decimal? priceUsd,
         decimal? originalPriceUsd,
@@ -19,10 +19,16 @@ public sealed class ListingPricePeriod : Entity<long>
         decimal? discountPercent,
         bool inStock,
         string? sellerName,
+        string? previousSellerName,
+        bool isPrimeOrExpress,
+        bool? isFirstParty,
         DateTimeOffset startedAt,
         decimal? previousPrice,
         decimal? previousPriceUsd,
-        decimal? priceChangePercent)
+        decimal? priceChangePercent,
+        bool priceChanged,
+        bool stockChanged,
+        bool sellerChanged)
     {
         StoreListingId = storeListingId;
         Currency = currency;
@@ -34,12 +40,18 @@ public sealed class ListingPricePeriod : Entity<long>
         DiscountPercent = discountPercent;
         InStock = inStock;
         SellerName = sellerName;
+        PreviousSellerName = previousSellerName;
+        IsPrimeOrExpress = isPrimeOrExpress;
+        IsFirstParty = isFirstParty;
         StartedAt = startedAt;
         LastConfirmedAt = startedAt;
         EndedAt = null;
         PreviousPrice = previousPrice;
         PreviousPriceUsd = previousPriceUsd;
         PriceChangePercent = priceChangePercent;
+        PriceChanged = priceChanged;
+        StockChanged = stockChanged;
+        SellerChanged = sellerChanged;
         IsCurrent = true;
     }
 
@@ -47,7 +59,7 @@ public sealed class ListingPricePeriod : Entity<long>
 
     public string Currency { get; private set; } = "AED";
 
-    public decimal Price { get; private set; }
+    public decimal? Price { get; private set; }
 
     public decimal? OriginalPrice { get; private set; }
 
@@ -63,6 +75,12 @@ public sealed class ListingPricePeriod : Entity<long>
 
     public string? SellerName { get; private set; }
 
+    public string? PreviousSellerName { get; private set; }
+
+    public bool IsPrimeOrExpress { get; private set; }
+
+    public bool? IsFirstParty { get; private set; }
+
     public DateTimeOffset StartedAt { get; private set; }
 
     public DateTimeOffset LastConfirmedAt { get; private set; }
@@ -75,11 +93,17 @@ public sealed class ListingPricePeriod : Entity<long>
 
     public decimal? PriceChangePercent { get; private set; }
 
+    public bool PriceChanged { get; private set; }
+
+    public bool StockChanged { get; private set; }
+
+    public bool SellerChanged { get; private set; }
+
     public bool IsCurrent { get; private set; }
 
-    public decimal PriceAed => Currency == "AED"
+    public decimal? PriceAed => Currency == "AED"
         ? Price
-        : (PriceUsd.HasValue ? Math.Round(PriceUsd.Value * 3.6725m, 2) : 0m);
+        : (PriceUsd.HasValue ? Math.Round(PriceUsd.Value * 3.6725m, 2) : null);
 
     public decimal? OriginalPriceAed => Currency == "AED"
         ? OriginalPrice
@@ -91,7 +115,7 @@ public sealed class ListingPricePeriod : Entity<long>
 
     public static Result<ListingPricePeriod> StartNew(
         Guid storeListingId,
-        decimal price = 0m,
+        decimal? price = 0m,
         decimal? originalPrice = null,
         bool inStock = true,
         string? sellerName = null,
@@ -104,7 +128,13 @@ public sealed class ListingPricePeriod : Entity<long>
         decimal? previousPriceUsd = null,
         decimal? priceAed = null,
         decimal? originalPriceAed = null,
-        decimal? previousPriceAed = null)
+        decimal? previousPriceAed = null,
+        bool priceChanged = true,
+        bool stockChanged = false,
+        bool sellerChanged = false,
+        bool isPrimeOrExpress = false,
+        bool? isFirstParty = null,
+        string? previousSellerName = null)
     {
         if (storeListingId == Guid.Empty)
         {
@@ -112,7 +142,12 @@ public sealed class ListingPricePeriod : Entity<long>
         }
 
         var effectivePrice = priceAed ?? price;
-        if (effectivePrice < 0)
+        if (!effectivePrice.HasValue && inStock)
+        {
+            return Result.Fail<ListingPricePeriod>(Error.Invalid("Price is required when listing is in stock."));
+        }
+
+        if (effectivePrice.HasValue && effectivePrice.Value < 0)
         {
             return Result.Fail<ListingPricePeriod>(Error.Invalid("Price cannot be negative."));
         }
@@ -122,20 +157,34 @@ public sealed class ListingPricePeriod : Entity<long>
 
         var normalizedCurrency = string.IsNullOrWhiteSpace(currency) ? "AED" : currency.Trim().ToUpperInvariant();
         var rate = fxRateUsed ?? ExchangeRateHelper.GetDefaultFxRate(normalizedCurrency);
-        var calculatedPriceUsd = priceUsd ?? ExchangeRateHelper.ConvertToUsd(effectivePrice, normalizedCurrency, rate);
+
+        decimal? discountPercent = null;
+        if (!effectivePrice.HasValue)
+        {
+            effectiveOriginalPrice = null;
+            originalPriceUsd = null;
+        }
+        else if (effectiveOriginalPrice.HasValue)
+        {
+            if (effectiveOriginalPrice.Value > 0 && effectiveOriginalPrice.Value > effectivePrice.Value)
+            {
+                discountPercent = Math.Round(((effectiveOriginalPrice.Value - effectivePrice.Value) / effectiveOriginalPrice.Value) * 100m, 2);
+            }
+            else
+            {
+                effectiveOriginalPrice = null;
+                originalPriceUsd = null;
+            }
+        }
+
+        var calculatedPriceUsd = priceUsd ?? (effectivePrice.HasValue ? ExchangeRateHelper.ConvertToUsd(effectivePrice.Value, normalizedCurrency, rate) : null);
         var calculatedOriginalUsd = originalPriceUsd ?? (effectiveOriginalPrice.HasValue ? ExchangeRateHelper.ConvertToUsd(effectiveOriginalPrice.Value, normalizedCurrency, rate) : null);
         var calculatedPrevUsd = previousPriceUsd ?? (effectivePreviousPrice.HasValue ? ExchangeRateHelper.ConvertToUsd(effectivePreviousPrice.Value, normalizedCurrency, rate) : null);
 
-        decimal? discountPercent = null;
-        if (effectiveOriginalPrice.HasValue && effectiveOriginalPrice.Value > 0 && effectiveOriginalPrice.Value >= effectivePrice)
-        {
-            discountPercent = Math.Round(((effectiveOriginalPrice.Value - effectivePrice) / effectiveOriginalPrice.Value) * 100m, 2);
-        }
-
         decimal? changePercent = null;
-        if (effectivePreviousPrice.HasValue && effectivePreviousPrice.Value > 0)
+        if (priceChanged && effectivePreviousPrice.HasValue && effectivePreviousPrice.Value > 0 && effectivePrice.HasValue)
         {
-            changePercent = Math.Round(((effectivePrice - effectivePreviousPrice.Value) / effectivePreviousPrice.Value) * 100m, 2);
+            changePercent = Math.Round(((effectivePrice.Value - effectivePreviousPrice.Value) / effectivePreviousPrice.Value) * 100m, 2);
         }
 
         return Result.Ok(new ListingPricePeriod(
@@ -149,10 +198,16 @@ public sealed class ListingPricePeriod : Entity<long>
             discountPercent,
             inStock,
             string.IsNullOrWhiteSpace(sellerName) ? null : sellerName.Trim(),
+            string.IsNullOrWhiteSpace(previousSellerName) ? null : previousSellerName.Trim(),
+            isPrimeOrExpress,
+            isFirstParty,
             RequireUtc(startedAt),
             effectivePreviousPrice,
             calculatedPrevUsd,
-            changePercent));
+            changePercent,
+            priceChanged,
+            stockChanged,
+            sellerChanged));
     }
 
     public void ConfirmPrice(DateTimeOffset confirmedAt)

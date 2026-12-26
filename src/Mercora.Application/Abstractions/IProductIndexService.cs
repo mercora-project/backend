@@ -10,5 +10,7 @@ public interface IProductIndexService
 
     Task IndexProductsAsync(IEnumerable<CanonicalProduct> products, CancellationToken cancellationToken = default);
 
+    Task SyncProductsByIdsAsync(IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken = default);
+
     Task DeleteProductAsync(Guid productId, CancellationToken cancellationToken = default);
 }

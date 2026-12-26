@@ -106,5 +106,61 @@ public class ListingPricePeriodTests
         period.PriceChangePercent.ShouldBe(-6.25m);
         period.PriceAed.ShouldBe(3672.50m);
     }
+
+    [Fact]
+    public void StartNew_allows_null_price_when_out_of_stock()
+    {
+        var result = ListingPricePeriod.StartNew(
+            Guid.NewGuid(),
+            price: null,
+            originalPrice: null,
+            inStock: false,
+            sellerName: "Amazon.ae",
+            previousPrice: 1000m,
+            startedAt: Now,
+            currency: "AED",
+            priceChanged: false,
+            stockChanged: true);
+
+        result.IsSuccess.ShouldBeTrue();
+        var period = result.Value;
+        period.Price.ShouldBeNull();
+        period.PriceAed.ShouldBeNull();
+        period.PriceUsd.ShouldBeNull();
+        period.InStock.ShouldBeFalse();
+        period.StockChanged.ShouldBeTrue();
+        period.PriceChanged.ShouldBeFalse();
+        period.PriceChangePercent.ShouldBeNull();
+    }
+
+    [Fact]
+    public void StartNew_rejects_null_price_when_in_stock()
+    {
+        var result = ListingPricePeriod.StartNew(
+            Guid.NewGuid(),
+            price: null,
+            originalPrice: null,
+            inStock: true,
+            startedAt: Now);
+
+        result.IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void StartNew_normalizes_original_price_and_discount_to_null_when_equal_to_price()
+    {
+        var result = ListingPricePeriod.StartNew(
+            Guid.NewGuid(),
+            price: 1999m,
+            originalPrice: 1999m,
+            inStock: true,
+            startedAt: Now);
+
+        result.IsSuccess.ShouldBeTrue();
+        var period = result.Value;
+        period.OriginalPrice.ShouldBeNull();
+        period.OriginalPriceUsd.ShouldBeNull();
+        period.DiscountPercent.ShouldBeNull();
+    }
 }
 

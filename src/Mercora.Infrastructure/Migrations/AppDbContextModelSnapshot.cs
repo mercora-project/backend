@@ -22,6 +22,197 @@ namespace Mercora.Infrastructure.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Mercora.Domain.Entities.AlertDelivery", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AlertRuleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("alert_rule_id");
+
+                    b.Property<int>("AttemptCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("attempt_count");
+
+                    b.Property<Guid?>("CanonicalProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("canonical_product_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("DeliveredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("delivered_at");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("last_error");
+
+                    b.Property<int?>("LastHttpStatusCode")
+                        .HasColumnType("integer")
+                        .HasColumnName("last_http_status_code");
+
+                    b.Property<long>("ListingPricePeriodId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("listing_price_period_id");
+
+                    b.Property<DateTimeOffset>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValue("{}")
+                        .HasColumnName("payload_json");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Pending")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("StoreListingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("store_listing_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ListingPricePeriodId");
+
+                    b.HasIndex("AlertRuleId", "ListingPricePeriodId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_alert_delivery_rule_period");
+
+                    b.HasIndex("OrganizationId", "CreatedAt")
+                        .HasDatabaseName("idx_alert_delivery_org_created");
+
+                    b.HasIndex("Status", "NextAttemptAt")
+                        .HasDatabaseName("idx_alert_delivery_pending");
+
+                    b.ToTable("alert_deliveries", (string)null);
+                });
+
+            modelBuilder.Entity("Mercora.Domain.Entities.AlertRule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Brand")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("brand");
+
+                    b.Property<Guid?>("CanonicalProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("canonical_product_id");
+
+                    b.Property<string>("CountryCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("country_code");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<decimal?>("MinDropPercent")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)")
+                        .HasColumnName("min_drop_percent");
+
+                    b.Property<string>("MonitoredSellerName")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("monitored_seller_name");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("RuleType")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("rule_type");
+
+                    b.Property<Guid?>("StoreId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("store_id");
+
+                    b.Property<string>("ThresholdCurrency")
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("threshold_currency");
+
+                    b.Property<decimal?>("ThresholdPrice")
+                        .HasPrecision(14, 3)
+                        .HasColumnType("numeric(14,3)")
+                        .HasColumnName("threshold_price");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("WebhookSecret")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("webhook_secret");
+
+                    b.Property<string>("WebhookUrl")
+                        .IsRequired()
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)")
+                        .HasColumnName("webhook_url");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CanonicalProductId");
+
+                    b.HasIndex("OrganizationId")
+                        .HasDatabaseName("idx_alert_rules_org");
+
+                    b.HasIndex("StoreId");
+
+                    b.HasIndex("IsActive", "RuleType")
+                        .HasDatabaseName("idx_alert_rules_active_type");
+
+                    b.ToTable("alert_rules", (string)null);
+                });
+
             modelBuilder.Entity("Mercora.Domain.Entities.ApiKey", b =>
                 {
                     b.Property<Guid>("Id")
@@ -93,7 +284,6 @@ namespace Mercora.Infrastructure.Migrations
                         .HasColumnName("id");
 
                     b.Property<string>("Brand")
-                        .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("brand");
@@ -120,6 +310,10 @@ namespace Mercora.Infrastructure.Migrations
                         .HasColumnName("master_sku")
                         .UseCollation("C");
 
+                    b.Property<Guid?>("MergedIntoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("merged_into_id");
+
                     b.Property<string>("Model")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
@@ -136,6 +330,14 @@ namespace Mercora.Infrastructure.Migrations
                         .HasColumnType("jsonb")
                         .HasDefaultValue("{}")
                         .HasColumnName("normalized_specs");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Active")
+                        .HasColumnName("status");
 
                     b.Property<string>("Title")
                         .IsRequired()
@@ -156,15 +358,125 @@ namespace Mercora.Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_canonical_products_master_sku");
 
+                    b.HasIndex("MergedIntoId")
+                        .HasDatabaseName("idx_canonical_merged_into");
+
                     b.HasIndex("NormalizedSpecsJson")
                         .HasDatabaseName("idx_canonical_normalized_specs");
 
                     NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("NormalizedSpecsJson"), "gin");
 
+                    b.HasIndex("Status")
+                        .HasDatabaseName("idx_canonical_status");
+
                     b.HasIndex("Brand", "Model")
                         .HasDatabaseName("idx_canonical_brand_model");
 
                     b.ToTable("canonical_products", (string)null);
+                });
+
+            modelBuilder.Entity("Mercora.Domain.Entities.CanonicalProductIdentifier", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CanonicalProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("canonical_product_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("IdentifierType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("identifier_type");
+
+                    b.Property<string>("NormalizedBrand")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("normalized_brand");
+
+                    b.Property<string>("NormalizedValue")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("normalized_value")
+                        .UseCollation("C");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("value")
+                        .UseCollation("C");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CanonicalProductId")
+                        .HasDatabaseName("idx_canonical_identifier_product");
+
+                    b.HasIndex("IdentifierType", "NormalizedValue")
+                        .IsUnique()
+                        .HasDatabaseName("uq_canonical_identifier_gtin")
+                        .HasFilter("identifier_type = 'Gtin'");
+
+                    b.HasIndex("IdentifierType", "NormalizedBrand", "NormalizedValue")
+                        .HasDatabaseName("idx_canonical_identifier_lookup");
+
+                    b.ToTable("canonical_product_identifiers", (string)null);
+                });
+
+            modelBuilder.Entity("Mercora.Domain.Entities.CanonicalProductMerge", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("MergedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("merged_at");
+
+                    b.Property<string>("MergedBy")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("merged_by");
+
+                    b.Property<string>("MovedListingIdsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValue("[]")
+                        .HasColumnName("moved_listing_ids");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("SourceCanonicalProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_canonical_product_id");
+
+                    b.Property<Guid>("TargetCanonicalProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_canonical_product_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SourceCanonicalProductId")
+                        .HasDatabaseName("idx_canonical_merge_source");
+
+                    b.HasIndex("TargetCanonicalProductId")
+                        .HasDatabaseName("idx_canonical_merge_target");
+
+                    b.ToTable("canonical_product_merges", (string)null);
                 });
 
             modelBuilder.Entity("Mercora.Domain.Entities.CreditLedgerEntry", b =>
@@ -218,6 +530,32 @@ namespace Mercora.Infrastructure.Migrations
                     b.ToTable("credit_ledger", (string)null);
                 });
 
+            modelBuilder.Entity("Mercora.Domain.Entities.ListingMatchExclusion", b =>
+                {
+                    b.Property<Guid>("StoreListingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("store_listing_id");
+
+                    b.Property<Guid>("CanonicalProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("canonical_product_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.HasKey("StoreListingId", "CanonicalProductId");
+
+                    b.HasIndex("CanonicalProductId");
+
+                    b.ToTable("listing_match_exclusions", (string)null);
+                });
+
             modelBuilder.Entity("Mercora.Domain.Entities.ListingPricePeriod", b =>
                 {
                     b.Property<long>("Id")
@@ -261,44 +599,71 @@ namespace Mercora.Infrastructure.Migrations
                         .HasDefaultValue(true)
                         .HasColumnName("is_current");
 
+                    b.Property<bool?>("IsFirstParty")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_first_party");
+
+                    b.Property<bool>("IsPrimeOrExpress")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_prime_or_express");
+
                     b.Property<DateTimeOffset>("LastConfirmedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_confirmed_at");
 
                     b.Property<decimal?>("OriginalPrice")
-                        .HasPrecision(12, 2)
-                        .HasColumnType("numeric(12,2)")
+                        .HasPrecision(14, 3)
+                        .HasColumnType("numeric(14,3)")
                         .HasColumnName("original_price");
 
                     b.Property<decimal?>("OriginalPriceUsd")
-                        .HasPrecision(12, 2)
-                        .HasColumnType("numeric(12,2)")
+                        .HasPrecision(14, 3)
+                        .HasColumnType("numeric(14,3)")
                         .HasColumnName("original_price_usd");
 
                     b.Property<decimal?>("PreviousPrice")
-                        .HasPrecision(12, 2)
-                        .HasColumnType("numeric(12,2)")
+                        .HasPrecision(14, 3)
+                        .HasColumnType("numeric(14,3)")
                         .HasColumnName("previous_price");
 
                     b.Property<decimal?>("PreviousPriceUsd")
-                        .HasPrecision(12, 2)
-                        .HasColumnType("numeric(12,2)")
+                        .HasPrecision(14, 3)
+                        .HasColumnType("numeric(14,3)")
                         .HasColumnName("previous_price_usd");
 
-                    b.Property<decimal>("Price")
-                        .HasPrecision(12, 2)
-                        .HasColumnType("numeric(12,2)")
+                    b.Property<string>("PreviousSellerName")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("previous_seller_name");
+
+                    b.Property<decimal?>("Price")
+                        .HasPrecision(14, 3)
+                        .HasColumnType("numeric(14,3)")
                         .HasColumnName("price");
 
                     b.Property<decimal?>("PriceChangePercent")
-                        .HasPrecision(5, 2)
-                        .HasColumnType("numeric(5,2)")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("numeric(8,2)")
                         .HasColumnName("price_change_percent");
 
+                    b.Property<bool>("PriceChanged")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("price_changed");
+
                     b.Property<decimal?>("PriceUsd")
-                        .HasPrecision(12, 2)
-                        .HasColumnType("numeric(12,2)")
+                        .HasPrecision(14, 3)
+                        .HasColumnType("numeric(14,3)")
                         .HasColumnName("price_usd");
+
+                    b.Property<bool>("SellerChanged")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("seller_changed");
 
                     b.Property<string>("SellerName")
                         .HasMaxLength(255)
@@ -309,11 +674,26 @@ namespace Mercora.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("started_at");
 
+                    b.Property<bool>("StockChanged")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("stock_changed");
+
                     b.Property<Guid>("StoreListingId")
                         .HasColumnType("uuid")
                         .HasColumnName("store_listing_id");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("StoreListingId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_price_period_one_current")
+                        .HasFilter("is_current = true");
+
+                    b.HasIndex("StartedAt", "Id")
+                        .HasDatabaseName("idx_price_period_changes_feed")
+                        .HasFilter("price_changed = true OR stock_changed = true OR seller_changed = true");
 
                     b.HasIndex("StoreListingId", "IsCurrent")
                         .HasDatabaseName("idx_price_period_current");
@@ -321,7 +701,10 @@ namespace Mercora.Infrastructure.Migrations
                     b.HasIndex("StoreListingId", "StartedAt")
                         .HasDatabaseName("idx_price_period_timeline");
 
-                    b.ToTable("listing_price_periods", (string)null);
+                    b.ToTable("listing_price_periods", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_price_period_price_or_oos", "price IS NOT NULL OR in_stock = false");
+                        });
                 });
 
             modelBuilder.Entity("Mercora.Domain.Entities.Organization", b =>
@@ -426,6 +809,12 @@ namespace Mercora.Infrastructure.Migrations
                         .HasDefaultValue("AE")
                         .HasColumnName("country_code");
 
+                    b.Property<string>("CrawlerKey")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("crawler_key");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -437,6 +826,12 @@ namespace Mercora.Infrastructure.Migrations
                         .HasColumnType("character varying(3)")
                         .HasDefaultValue("AED")
                         .HasColumnName("currency");
+
+                    b.Property<int>("DiscoveryIntervalHours")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(168)
+                        .HasColumnName("discovery_interval_hours");
 
                     b.Property<string>("Domain")
                         .IsRequired()
@@ -450,11 +845,25 @@ namespace Mercora.Infrastructure.Migrations
                         .HasDefaultValue(true)
                         .HasColumnName("is_active");
 
+                    b.Property<DateTimeOffset?>("LastDiscoveryTriggeredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_discovery_triggered_at");
+
+                    b.Property<DateTimeOffset?>("LastRefreshDispatchedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_refresh_dispatched_at");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("name");
+
+                    b.Property<int>("RefreshIntervalMinutes")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(30)
+                        .HasColumnName("refresh_interval_minutes");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -462,9 +871,12 @@ namespace Mercora.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Domain")
+                    b.HasIndex("CrawlerKey")
+                        .HasDatabaseName("ix_stores_crawler_key");
+
+                    b.HasIndex("Domain", "CountryCode")
                         .IsUnique()
-                        .HasDatabaseName("ix_stores_domain");
+                        .HasDatabaseName("uq_stores_domain_country");
 
                     b.ToTable("stores", (string)null);
                 });
@@ -493,13 +905,13 @@ namespace Mercora.Infrastructure.Migrations
                         .HasColumnName("currency");
 
                     b.Property<decimal?>("CurrentPrice")
-                        .HasPrecision(12, 2)
-                        .HasColumnType("numeric(12,2)")
+                        .HasPrecision(14, 3)
+                        .HasColumnType("numeric(14,3)")
                         .HasColumnName("current_price");
 
                     b.Property<decimal?>("CurrentPriceUsd")
-                        .HasPrecision(12, 2)
-                        .HasColumnType("numeric(12,2)")
+                        .HasPrecision(14, 3)
+                        .HasColumnType("numeric(14,3)")
                         .HasColumnName("current_price_usd");
 
                     b.Property<bool>("InStock")
@@ -537,13 +949,13 @@ namespace Mercora.Infrastructure.Migrations
                         .HasColumnName("match_status");
 
                     b.Property<decimal?>("OriginalPrice")
-                        .HasPrecision(12, 2)
-                        .HasColumnType("numeric(12,2)")
+                        .HasPrecision(14, 3)
+                        .HasColumnType("numeric(14,3)")
                         .HasColumnName("original_price");
 
                     b.Property<decimal?>("OriginalPriceUsd")
-                        .HasPrecision(12, 2)
-                        .HasColumnType("numeric(12,2)")
+                        .HasPrecision(14, 3)
+                        .HasColumnType("numeric(14,3)")
                         .HasColumnName("original_price_usd");
 
                     b.Property<string>("RawAttributesJson")
@@ -597,6 +1009,9 @@ namespace Mercora.Infrastructure.Migrations
                     b.HasIndex("MatchStatus")
                         .HasDatabaseName("idx_listings_status");
 
+                    b.HasIndex("StoreId", "LastCrawledAt")
+                        .HasDatabaseName("idx_listings_store_last_crawled");
+
                     b.HasIndex("StoreId", "StoreSku")
                         .IsUnique()
                         .HasDatabaseName("uq_store_listing_sku");
@@ -632,11 +1047,23 @@ namespace Mercora.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
 
+                    b.Property<Guid?>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
                         .HasColumnName("password_hash");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Member")
+                        .HasColumnName("role");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -648,7 +1075,71 @@ namespace Mercora.Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_users_email");
 
+                    b.HasIndex("OrganizationId")
+                        .HasDatabaseName("idx_users_organization_id");
+
                     b.ToTable("users", (string)null);
+                });
+
+            modelBuilder.Entity("Mercora.Domain.Entities.WorkerCheckpoint", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("key")
+                        .UseCollation("C");
+
+                    b.Property<long>("LastProcessedId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("last_processed_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("worker_checkpoints", (string)null);
+                });
+
+            modelBuilder.Entity("Mercora.Domain.Entities.AlertDelivery", b =>
+                {
+                    b.HasOne("Mercora.Domain.Entities.AlertRule", null)
+                        .WithMany()
+                        .HasForeignKey("AlertRuleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Mercora.Domain.Entities.ListingPricePeriod", null)
+                        .WithMany()
+                        .HasForeignKey("ListingPricePeriodId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Mercora.Domain.Entities.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Mercora.Domain.Entities.AlertRule", b =>
+                {
+                    b.HasOne("Mercora.Domain.Entities.CanonicalProduct", null)
+                        .WithMany()
+                        .HasForeignKey("CanonicalProductId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Mercora.Domain.Entities.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Mercora.Domain.Entities.Store", null)
+                        .WithMany()
+                        .HasForeignKey("StoreId")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("Mercora.Domain.Entities.ApiKey", b =>
@@ -660,11 +1151,58 @@ namespace Mercora.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Mercora.Domain.Entities.CanonicalProduct", b =>
+                {
+                    b.HasOne("Mercora.Domain.Entities.CanonicalProduct", null)
+                        .WithMany()
+                        .HasForeignKey("MergedIntoId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("Mercora.Domain.Entities.CanonicalProductIdentifier", b =>
+                {
+                    b.HasOne("Mercora.Domain.Entities.CanonicalProduct", null)
+                        .WithMany()
+                        .HasForeignKey("CanonicalProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Mercora.Domain.Entities.CanonicalProductMerge", b =>
+                {
+                    b.HasOne("Mercora.Domain.Entities.CanonicalProduct", null)
+                        .WithMany()
+                        .HasForeignKey("SourceCanonicalProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Mercora.Domain.Entities.CanonicalProduct", null)
+                        .WithMany()
+                        .HasForeignKey("TargetCanonicalProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Mercora.Domain.Entities.CreditLedgerEntry", b =>
                 {
                     b.HasOne("Mercora.Domain.Entities.Organization", null)
                         .WithMany()
                         .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Mercora.Domain.Entities.ListingMatchExclusion", b =>
+                {
+                    b.HasOne("Mercora.Domain.Entities.CanonicalProduct", null)
+                        .WithMany()
+                        .HasForeignKey("CanonicalProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Mercora.Domain.Entities.StoreListing", null)
+                        .WithMany()
+                        .HasForeignKey("StoreListingId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
@@ -699,6 +1237,14 @@ namespace Mercora.Infrastructure.Migrations
                         .HasForeignKey("StoreId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Mercora.Domain.Entities.User", b =>
+                {
+                    b.HasOne("Mercora.Domain.Entities.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 #pragma warning restore 612, 618
         }

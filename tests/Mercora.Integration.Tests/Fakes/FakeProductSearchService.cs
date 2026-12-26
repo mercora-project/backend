@@ -25,6 +25,7 @@ public sealed class FakeProductSearchService : IProductSearchService
         int page = 1,
         int pageSize = 20,
         string currency = "AED",
+        string? country = null,
         CancellationToken cancellationToken = default)
     {
         var items = SearchResultsToReturn

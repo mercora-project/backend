@@ -6,4 +6,5 @@ public sealed record SearchProductsQuery(
     string? Category,
     int Page = 1,
     int PageSize = 20,
-    string Currency = "AED");
+    string Currency = "AED",
+    string? Country = null);

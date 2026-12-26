@@ -19,6 +19,7 @@ public sealed class SearchProductsHandler(IProductSearchService searchService)
             page,
             pageSize,
             query.Currency,
+            query.Country,
             cancellationToken);
 
         return Result.Ok(result);

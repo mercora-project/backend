@@ -13,6 +13,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<CanonicalProduct> CanonicalProducts => Set<CanonicalProduct>();
 
+    public DbSet<CanonicalProductIdentifier> CanonicalProductIdentifiers => Set<CanonicalProductIdentifier>();
+
+    public DbSet<CanonicalProductMerge> CanonicalProductMerges => Set<CanonicalProductMerge>();
+
+    public DbSet<ListingMatchExclusion> ListingMatchExclusions => Set<ListingMatchExclusion>();
+
     public DbSet<StoreListing> StoreListings => Set<StoreListing>();
 
     public DbSet<ListingPricePeriod> ListingPricePeriods => Set<ListingPricePeriod>();
@@ -22,6 +28,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
 
     public DbSet<CreditLedgerEntry> CreditLedger => Set<CreditLedgerEntry>();
+
+    public DbSet<AlertRule> AlertRules => Set<AlertRule>();
+
+    public DbSet<AlertDelivery> AlertDeliveries => Set<AlertDelivery>();
+
+    public DbSet<WorkerCheckpoint> WorkerCheckpoints => Set<WorkerCheckpoint>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

@@ -1,4 +1,5 @@
 using Mercora.Domain.Common;
+using Mercora.Domain.Enums;
 
 namespace Mercora.Domain.Entities;
 
@@ -13,6 +14,7 @@ public sealed class User : Entity
         Email = email;
         DisplayName = displayName;
         PasswordHash = passwordHash;
+        Role = UserRole.Member;
         IsActive = true;
         CreatedAt = now;
         UpdatedAt = now;
@@ -23,6 +25,10 @@ public sealed class User : Entity
     public string? DisplayName { get; private set; }
 
     public string PasswordHash { get; private set; } = null!;
+
+    public Guid? OrganizationId { get; private set; }
+
+    public UserRole Role { get; private set; } = UserRole.Member;
 
     public bool IsActive { get; private set; }
 
@@ -47,6 +53,34 @@ public sealed class User : Entity
             NormalizeDisplayName(displayName),
             passwordHash,
             RequireUtc(now)));
+    }
+
+    public void AssignToOrganization(Guid organizationId, UserRole role, DateTimeOffset now)
+    {
+        if (organizationId == Guid.Empty)
+        {
+            throw new ArgumentException("Organization ID cannot be empty.", nameof(organizationId));
+        }
+
+        if (!Enum.IsDefined(role))
+        {
+            throw new ArgumentOutOfRangeException(nameof(role), role, "Invalid user role.");
+        }
+
+        OrganizationId = organizationId;
+        Role = role;
+        Touch(now);
+    }
+
+    public void SetRole(UserRole role, DateTimeOffset now)
+    {
+        if (!Enum.IsDefined(role))
+        {
+            throw new ArgumentOutOfRangeException(nameof(role), role, "Invalid user role.");
+        }
+
+        Role = role;
+        Touch(now);
     }
 
     public void ChangeDisplayName(string? displayName, DateTimeOffset now)

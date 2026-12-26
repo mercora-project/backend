@@ -8,7 +8,7 @@ public sealed class CanonicalProductDocument
 
     public string Title { get; set; } = string.Empty;
 
-    public string Brand { get; set; } = string.Empty;
+    public string? Brand { get; set; }
 
     public string? Model { get; set; }
 
@@ -25,6 +25,10 @@ public sealed class CanonicalProductDocument
     public decimal? HighestPriceAed { get; set; }
 
     public int StoreCount { get; set; }
+
+    public int InStockStoreCount { get; set; }
+
+    public List<string> Countries { get; set; } = [];
 
     public DateTimeOffset CreatedAt { get; set; }
 

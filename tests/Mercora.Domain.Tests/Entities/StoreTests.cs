@@ -83,4 +83,77 @@ public class StoreTests
         store.Domain.ShouldBe("updated.com");
         store.UpdatedAt.ShouldBe(later);
     }
+
+    [Fact]
+    public void Create_sets_default_crawler_key_and_schedule()
+    {
+        var store = Store.Create("Jarir Bookstore", "www.jarir.com", "SA", "SAR", Now).Value;
+
+        store.CrawlerKey.ShouldBe("jarir bookstore");
+        store.DiscoveryIntervalHours.ShouldBe(168);
+        store.RefreshIntervalMinutes.ShouldBe(30);
+        store.LastDiscoveryTriggeredAt.ShouldBeNull();
+        store.LastRefreshDispatchedAt.ShouldBeNull();
+    }
+
+    [Fact]
+    public void CreateWithId_sets_deterministic_id_and_normalized_fields()
+    {
+        var id = Guid.Parse("9ce7bf7a-122c-5452-b402-32e1be724a50");
+        var store = Store.CreateWithId(id, "HyperMax", "WWW.HYPERMAX.COM.OM", "om", "omr", "CARREFOUR", Now);
+
+        store.Id.ShouldBe(id);
+        store.Domain.ShouldBe("www.hypermax.com.om");
+        store.CountryCode.ShouldBe("OM");
+        store.Currency.ShouldBe("OMR");
+        store.CrawlerKey.ShouldBe("carrefour");
+    }
+
+    [Theory]
+    [InlineData(0, 30)]
+    [InlineData(-1, 30)]
+    [InlineData(168, 4)]
+    [InlineData(168, 181)]
+    public void UpdateSchedule_fails_for_out_of_range_values(int discoveryHours, int refreshMinutes)
+    {
+        var store = Store.Create("Amazon", "www.amazon.ae", "AE", "AED", Now, crawlerKey: "amazon").Value;
+
+        var result = store.UpdateSchedule(discoveryHours, refreshMinutes, Now.AddMinutes(5));
+
+        result.IsFailure.ShouldBeTrue();
+        store.DiscoveryIntervalHours.ShouldBe(168);
+        store.RefreshIntervalMinutes.ShouldBe(30);
+    }
+
+    [Theory]
+    [InlineData(1, 5)]
+    [InlineData(24, 60)]
+    [InlineData(168, 180)]
+    public void UpdateSchedule_succeeds_for_valid_range(int discoveryHours, int refreshMinutes)
+    {
+        var store = Store.Create("Amazon", "www.amazon.ae", "AE", "AED", Now, crawlerKey: "amazon").Value;
+        var later = Now.AddMinutes(10);
+
+        var result = store.UpdateSchedule(discoveryHours, refreshMinutes, later);
+
+        result.IsSuccess.ShouldBeTrue();
+        store.DiscoveryIntervalHours.ShouldBe(discoveryHours);
+        store.RefreshIntervalMinutes.ShouldBe(refreshMinutes);
+        store.UpdatedAt.ShouldBe(later);
+    }
+
+    [Fact]
+    public void MarkDiscoveryTriggered_and_MarkRefreshDispatched_update_timestamps()
+    {
+        var store = Store.Create("Noon", "www.noon.com", "AE", "AED", Now, crawlerKey: "noon").Value;
+        var discoveryAt = Now.AddHours(1);
+        var refreshAt = Now.AddHours(2);
+
+        store.MarkDiscoveryTriggered(discoveryAt);
+        store.LastDiscoveryTriggeredAt.ShouldBe(discoveryAt);
+
+        store.MarkRefreshDispatched(refreshAt);
+        store.LastRefreshDispatchedAt.ShouldBe(refreshAt);
+        store.UpdatedAt.ShouldBe(refreshAt);
+    }
 }

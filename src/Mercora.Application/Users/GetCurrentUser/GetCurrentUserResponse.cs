@@ -4,5 +4,6 @@ public sealed record GetCurrentUserResponse(
     long Id,
     string Email,
     string? DisplayName,
-    DateTimeOffset CreatedAt
-);
+    DateTimeOffset CreatedAt,
+    Guid? OrganizationId = null,
+    string Role = "Member");

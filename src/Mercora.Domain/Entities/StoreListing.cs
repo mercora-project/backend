@@ -136,9 +136,28 @@ public sealed class StoreListing : Entity<Guid>
             return Result.Fail<StoreListing>(Error.Invalid("Raw title is required."));
         }
 
+        var normalizedPrice = initialPrice is <= 0 ? null : initialPrice;
+        var normalizedOriginalPrice = originalPrice;
+        var normalizedPriceUsd = initialPriceUsd;
+        var normalizedOriginalPriceUsd = originalPriceUsd;
+        var normalizedInStock = inStock;
+
+        if (!normalizedPrice.HasValue)
+        {
+            normalizedInStock = false;
+            normalizedOriginalPrice = null;
+            normalizedPriceUsd = null;
+            normalizedOriginalPriceUsd = null;
+        }
+        else if (normalizedOriginalPrice.HasValue && normalizedOriginalPrice.Value <= normalizedPrice.Value)
+        {
+            normalizedOriginalPrice = null;
+            normalizedOriginalPriceUsd = null;
+        }
+
         var normalizedCurrency = string.IsNullOrWhiteSpace(currency) ? "AED" : currency.Trim().ToUpperInvariant();
-        var priceUsd = initialPriceUsd ?? (initialPrice.HasValue ? ExchangeRateHelper.ConvertToUsd(initialPrice.Value, normalizedCurrency, customFxRate) : null);
-        var origPriceUsd = originalPriceUsd ?? (originalPrice.HasValue ? ExchangeRateHelper.ConvertToUsd(originalPrice.Value, normalizedCurrency, customFxRate) : null);
+        var priceUsd = normalizedPriceUsd ?? (normalizedPrice.HasValue ? ExchangeRateHelper.ConvertToUsd(normalizedPrice.Value, normalizedCurrency, customFxRate) : null);
+        var origPriceUsd = normalizedOriginalPriceUsd ?? (normalizedOriginalPrice.HasValue ? ExchangeRateHelper.ConvertToUsd(normalizedOriginalPrice.Value, normalizedCurrency, customFxRate) : null);
 
         return Result.Ok(new StoreListing(
             Guid.NewGuid(),
@@ -148,11 +167,11 @@ public sealed class StoreListing : Entity<Guid>
             rawTitle.Trim(),
             NormalizeOptional(rawBrand),
             normalizedCurrency,
-            initialPrice,
-            originalPrice,
+            normalizedPrice,
+            normalizedOriginalPrice,
             priceUsd,
             origPriceUsd,
-            inStock,
+            normalizedInStock,
             NormalizeOptional(sellerName),
             isPrimeOrExpress,
             string.IsNullOrWhiteSpace(rawAttributesJson) ? "{}" : rawAttributesJson.Trim(),
@@ -160,7 +179,7 @@ public sealed class StoreListing : Entity<Guid>
     }
 
     public bool UpdateCrawlPrice(
-        decimal newPrice,
+        decimal? newPrice,
         decimal? originalPrice,
         bool inStock,
         string? sellerName,
@@ -172,15 +191,36 @@ public sealed class StoreListing : Entity<Guid>
         decimal? customFxRate = null)
     {
         var normalizedCurrency = string.IsNullOrWhiteSpace(currency) ? Currency : currency.Trim().ToUpperInvariant();
-        var priceChanged = !CurrentPrice.HasValue || CurrentPrice.Value != newPrice || Currency != normalizedCurrency;
+        var normalizedPrice = newPrice is <= 0 ? null : newPrice;
+        var normalizedOriginalPrice = originalPrice;
+        var normalizedPriceUsd = newPriceUsd;
+        var normalizedOriginalPriceUsd = originalPriceUsd;
+        var normalizedInStock = inStock;
 
-        CurrentPrice = newPrice;
-        OriginalPrice = originalPrice;
+        if (!normalizedPrice.HasValue)
+        {
+            normalizedInStock = false;
+            normalizedOriginalPrice = null;
+            normalizedPriceUsd = null;
+            normalizedOriginalPriceUsd = null;
+        }
+        else if (normalizedOriginalPrice.HasValue && normalizedOriginalPrice.Value <= normalizedPrice.Value)
+        {
+            normalizedOriginalPrice = null;
+            normalizedOriginalPriceUsd = null;
+        }
+
+        var priceChanged = CurrentPrice != normalizedPrice || Currency != normalizedCurrency;
+
+        CurrentPrice = normalizedPrice;
+        OriginalPrice = normalizedOriginalPrice;
         Currency = normalizedCurrency;
-        CurrentPriceUsd = newPriceUsd ?? ExchangeRateHelper.ConvertToUsd(newPrice, Currency, customFxRate);
-        OriginalPriceUsd = originalPriceUsd ?? (originalPrice.HasValue ? ExchangeRateHelper.ConvertToUsd(originalPrice.Value, Currency, customFxRate) : null);
-        InStock = inStock;
-        SellerName = NormalizeOptional(sellerName) ?? SellerName;
+        CurrentPriceUsd = normalizedPriceUsd ?? (normalizedPrice.HasValue ? ExchangeRateHelper.ConvertToUsd(normalizedPrice.Value, Currency, customFxRate) : null);
+        OriginalPriceUsd = normalizedOriginalPriceUsd ?? (normalizedOriginalPrice.HasValue ? ExchangeRateHelper.ConvertToUsd(normalizedOriginalPrice.Value, Currency, customFxRate) : null);
+        InStock = normalizedInStock;
+        SellerName = normalizedInStock
+            ? NormalizeOptional(sellerName) ?? SellerName
+            : NormalizeOptional(sellerName);
         IsPrimeOrExpress = isPrimeOrExpress;
         LastCrawledAt = RequireUtc(crawledAt);
         Touch(crawledAt);

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentValidation;
 using Mercora.Application.Abstractions;
 using Mercora.Domain.Common;
@@ -24,6 +25,8 @@ public sealed class IngestStoreListingHandler(
         {
             return Result.Fail<IngestStoreListingResponse>(Error.Invalid("Crawl timestamp must be UTC."));
         }
+
+        var isFirstParty = ExtractIsFirstParty(command.RawAttributesJson);
 
         var existingListing = await storeListings.GetByStoreAndSkuAsync(
             command.StoreId,
@@ -58,25 +61,28 @@ public sealed class IngestStoreListingHandler(
             var newListing = creation.Value;
             await storeListings.AddListingAsync(newListing, cancellationToken);
 
-            if (command.CurrentPrice.HasValue)
-            {
-                var periodResult = ListingPricePeriod.StartNew(
-                    newListing.Id,
-                    command.CurrentPrice.Value,
-                    command.OriginalPrice,
-                    command.InStock,
-                    command.SellerName,
-                    previousPrice: null,
-                    command.CrawledAt,
-                    command.Currency,
-                    command.CurrentPriceUsd,
-                    command.OriginalPriceUsd,
-                    command.FxRateUsed);
+            var periodResult = ListingPricePeriod.StartNew(
+                newListing.Id,
+                newListing.CurrentPrice,
+                newListing.OriginalPrice,
+                newListing.InStock,
+                newListing.SellerName,
+                previousPrice: null,
+                command.CrawledAt,
+                newListing.Currency,
+                newListing.CurrentPriceUsd,
+                newListing.OriginalPriceUsd,
+                command.FxRateUsed,
+                priceChanged: newListing.CurrentPrice.HasValue,
+                stockChanged: false,
+                sellerChanged: false,
+                isPrimeOrExpress: newListing.IsPrimeOrExpress,
+                isFirstParty: isFirstParty,
+                previousSellerName: null);
 
-                if (periodResult.IsSuccess)
-                {
-                    await storeListings.AddPricePeriodAsync(periodResult.Value, cancellationToken);
-                }
+            if (periodResult.IsSuccess)
+            {
+                await storeListings.AddPricePeriodAsync(periodResult.Value, cancellationToken);
             }
 
             await storeListings.SaveChangesAsync(cancellationToken);
@@ -84,16 +90,21 @@ public sealed class IngestStoreListingHandler(
             return Result.Ok(new IngestStoreListingResponse(
                 newListing.Id,
                 IsNewListing: true,
-                PriceChanged: true,
+                PriceChanged: newListing.CurrentPrice.HasValue,
                 newListing.CurrentPrice,
                 command.CrawledAt,
                 newListing.Currency,
                 newListing.CurrentPriceUsd));
         }
 
-        var currentPrice = command.CurrentPrice ?? existingListing.CurrentPrice ?? 0m;
+        var oldPrice = existingListing.CurrentPrice;
+        var oldPriceUsd = existingListing.CurrentPriceUsd;
+        var oldInStock = existingListing.InStock;
+        var oldSellerName = existingListing.SellerName;
+        var oldCurrency = existingListing.Currency;
+
         var priceChanged = existingListing.UpdateCrawlPrice(
-            currentPrice,
+            command.CurrentPrice,
             command.OriginalPrice,
             command.InStock,
             command.SellerName,
@@ -104,6 +115,14 @@ public sealed class IngestStoreListingHandler(
             command.OriginalPriceUsd,
             command.FxRateUsed);
 
+        if (!string.Equals(oldCurrency, existingListing.Currency, StringComparison.Ordinal))
+        {
+            priceChanged = true;
+        }
+
+        var stockChanged = oldInStock != existingListing.InStock;
+        var sellerChanged = !string.Equals(oldSellerName, existingListing.SellerName, StringComparison.Ordinal);
+
         if (!string.IsNullOrWhiteSpace(command.RawAttributesJson))
         {
             existingListing.UpdateAttributes(command.RawAttributesJson, command.CrawledAt);
@@ -113,36 +132,36 @@ public sealed class IngestStoreListingHandler(
             existingListing.Id,
             cancellationToken);
 
-        if (priceChanged)
+        if (priceChanged || stockChanged || sellerChanged)
         {
-            decimal? previousPrice = activePeriod?.Price;
-            decimal? previousPriceUsd = activePeriod?.PriceUsd;
-
             if (activePeriod is not null)
             {
                 activePeriod.Close(command.CrawledAt);
             }
 
-            if (command.CurrentPrice.HasValue)
-            {
-                var newPeriod = ListingPricePeriod.StartNew(
-                    existingListing.Id,
-                    command.CurrentPrice.Value,
-                    command.OriginalPrice,
-                    command.InStock,
-                    command.SellerName,
-                    previousPrice,
-                    command.CrawledAt,
-                    existingListing.Currency,
-                    command.CurrentPriceUsd,
-                    command.OriginalPriceUsd,
-                    command.FxRateUsed,
-                    previousPriceUsd);
+            var newPeriod = ListingPricePeriod.StartNew(
+                existingListing.Id,
+                existingListing.CurrentPrice,
+                existingListing.OriginalPrice,
+                existingListing.InStock,
+                existingListing.SellerName,
+                previousPrice: priceChanged ? oldPrice : null,
+                command.CrawledAt,
+                existingListing.Currency,
+                existingListing.CurrentPriceUsd,
+                existingListing.OriginalPriceUsd,
+                command.FxRateUsed,
+                previousPriceUsd: priceChanged ? oldPriceUsd : null,
+                priceChanged: priceChanged,
+                stockChanged: stockChanged,
+                sellerChanged: sellerChanged,
+                isPrimeOrExpress: command.IsPrimeOrExpress,
+                isFirstParty: isFirstParty,
+                previousSellerName: sellerChanged ? oldSellerName : null);
 
-                if (newPeriod.IsSuccess)
-                {
-                    await storeListings.AddPricePeriodAsync(newPeriod.Value, cancellationToken);
-                }
+            if (newPeriod.IsSuccess)
+            {
+                await storeListings.AddPricePeriodAsync(newPeriod.Value, cancellationToken);
             }
         }
         else
@@ -151,20 +170,26 @@ public sealed class IngestStoreListingHandler(
             {
                 activePeriod.ConfirmPrice(command.CrawledAt);
             }
-            else if (command.CurrentPrice.HasValue)
+            else
             {
                 var newPeriod = ListingPricePeriod.StartNew(
                     existingListing.Id,
-                    command.CurrentPrice.Value,
-                    command.OriginalPrice,
-                    command.InStock,
-                    command.SellerName,
+                    existingListing.CurrentPrice,
+                    existingListing.OriginalPrice,
+                    existingListing.InStock,
+                    existingListing.SellerName,
                     previousPrice: null,
                     command.CrawledAt,
                     existingListing.Currency,
-                    command.CurrentPriceUsd,
-                    command.OriginalPriceUsd,
-                    command.FxRateUsed);
+                    existingListing.CurrentPriceUsd,
+                    existingListing.OriginalPriceUsd,
+                    command.FxRateUsed,
+                    priceChanged: existingListing.CurrentPrice.HasValue,
+                    stockChanged: false,
+                    sellerChanged: false,
+                    isPrimeOrExpress: command.IsPrimeOrExpress,
+                    isFirstParty: isFirstParty,
+                    previousSellerName: null);
 
                 if (newPeriod.IsSuccess)
                 {
@@ -183,5 +208,29 @@ public sealed class IngestStoreListingHandler(
             command.CrawledAt,
             existingListing.Currency,
             existingListing.CurrentPriceUsd));
+    }
+
+    private static bool? ExtractIsFirstParty(string? rawAttributesJson)
+    {
+        if (string.IsNullOrWhiteSpace(rawAttributesJson))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(rawAttributesJson);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                doc.RootElement.TryGetProperty("is_first_party", out var prop) &&
+                prop.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            {
+                return prop.GetBoolean();
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        return null;
     }
 }

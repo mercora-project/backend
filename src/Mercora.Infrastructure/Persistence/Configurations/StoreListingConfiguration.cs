@@ -51,19 +51,19 @@ public sealed class StoreListingConfiguration : IEntityTypeConfiguration<StoreLi
 
         builder.Property(l => l.CurrentPrice)
             .HasColumnName("current_price")
-            .HasPrecision(12, 2);
+            .HasPrecision(14, 3);
 
         builder.Property(l => l.OriginalPrice)
             .HasColumnName("original_price")
-            .HasPrecision(12, 2);
+            .HasPrecision(14, 3);
 
         builder.Property(l => l.CurrentPriceUsd)
             .HasColumnName("current_price_usd")
-            .HasPrecision(12, 2);
+            .HasPrecision(14, 3);
 
         builder.Property(l => l.OriginalPriceUsd)
             .HasColumnName("original_price_usd")
-            .HasPrecision(12, 2);
+            .HasPrecision(14, 3);
 
         builder.Ignore(l => l.CurrentPriceAed);
         builder.Ignore(l => l.OriginalPriceAed);
@@ -135,5 +135,8 @@ public sealed class StoreListingConfiguration : IEntityTypeConfiguration<StoreLi
 
         builder.HasIndex(l => l.MatchStatus)
             .HasDatabaseName("idx_listings_status");
+
+        builder.HasIndex(l => new { l.StoreId, l.LastCrawledAt })
+            .HasDatabaseName("idx_listings_store_last_crawled");
     }
 }

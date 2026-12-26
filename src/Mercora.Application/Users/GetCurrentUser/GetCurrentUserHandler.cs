@@ -15,11 +15,13 @@ public sealed class GetCurrentUserHandler(IUserRepository users)
         {
             return Result.Fail<GetCurrentUserResponse>(Error.NotFound("User"));
         }
-        
+
         return Result.Ok(new GetCurrentUserResponse(
             user.Id,
             user.Email,
             user.DisplayName,
-            user.CreatedAt));
+            user.CreatedAt,
+            user.OrganizationId,
+            user.Role.ToString()));
     }
 }

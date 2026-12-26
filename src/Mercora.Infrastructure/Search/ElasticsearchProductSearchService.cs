@@ -1,7 +1,9 @@
 using Elastic.Clients.Elasticsearch;
 using Elastic.Clients.Elasticsearch.QueryDsl;
 using Mercora.Application.Abstractions;
+using Mercora.Domain.Common;
 using Mercora.Domain.Entities;
+using Mercora.Domain.Enums;
 using Mercora.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -11,6 +13,8 @@ namespace Mercora.Infrastructure.Search;
 
 public sealed class ElasticsearchProductSearchService : IProductSearchService, IProductIndexService
 {
+    private const string LowercaseNormalizer = "lowercase_normalizer";
+
     private readonly ElasticsearchClient _client;
     private readonly string _defaultIndex;
     private readonly AppDbContext _dbContext;
@@ -56,16 +60,26 @@ public sealed class ElasticsearchProductSearchService : IProductSearchService, I
             if (!existsResponse.Exists)
             {
                 await _client.Indices.CreateAsync(_defaultIndex, c => c
+                    .Settings(s => s
+                        .Analysis(a => a
+                            .Normalizers(n => n
+                                .Custom(LowercaseNormalizer, cn => cn
+                                    .Filter(["lowercase"])))))
                     .Mappings(m => m
                         .Properties<CanonicalProductDocument>(p => p
                             .Keyword(k => k.Id)
                             .Keyword(k => k.MasterSku)
                             .Text(t => t.Title)
-                            .Keyword(k => k.Brand)
-                            .Keyword(k => k.Model)
+                            .Keyword(k => k.Brand, kw => kw.Normalizer(LowercaseNormalizer))
+                            .Keyword(k => k.Model, kw => kw.Normalizer(LowercaseNormalizer))
                             .Keyword(k => k.EanOrUpc)
-                            .Keyword(k => k.Mpn)
+                            .Keyword(k => k.Mpn, kw => kw.Normalizer(LowercaseNormalizer))
                             .Text(t => t.CategoryPath)
+                            .DoubleNumber(n => n.LowestPriceAed)
+                            .DoubleNumber(n => n.HighestPriceAed)
+                            .IntegerNumber(n => n.StoreCount)
+                            .IntegerNumber(n => n.InStockStoreCount)
+                            .Keyword(k => k.Countries, kw => kw.Normalizer(LowercaseNormalizer))
                         )), cancellationToken);
             }
         }
@@ -84,7 +98,8 @@ public sealed class ElasticsearchProductSearchService : IProductSearchService, I
 
         try
         {
-            var doc = MapToDocument(product);
+            var docs = await BuildDocumentsWithAggregatesAsync([product], cancellationToken);
+            var doc = docs[0];
             await _client.IndexAsync(doc, idx => idx.Index(_defaultIndex).Id(doc.Id), cancellationToken);
         }
         catch (Exception ex)
@@ -102,17 +117,60 @@ public sealed class ElasticsearchProductSearchService : IProductSearchService, I
 
         try
         {
-            var docs = products.Select(MapToDocument).ToList();
-            if (docs.Count == 0)
+            var productList = products.ToList();
+            if (productList.Count == 0)
             {
                 return;
             }
 
+            var docs = await BuildDocumentsWithAggregatesAsync(productList, cancellationToken);
             await _client.BulkAsync(b => b.Index(_defaultIndex).IndexMany(docs), cancellationToken);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to bulk index canonical products into Elasticsearch.");
+        }
+    }
+
+    public async Task SyncProductsByIdsAsync(IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken = default)
+    {
+        if (!_isEnabled || productIds.Count == 0)
+        {
+            return;
+        }
+
+        var distinctIds = productIds.Where(id => id != Guid.Empty).Distinct().ToList();
+        if (distinctIds.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var products = await _dbContext.CanonicalProducts
+                .AsNoTracking()
+                .Where(p => distinctIds.Contains(p.Id))
+                .ToListAsync(cancellationToken);
+
+            var activeProducts = products.Where(p => p.Status == CanonicalProductStatus.Active).ToList();
+            var inactiveIds = products
+                .Where(p => p.Status != CanonicalProductStatus.Active)
+                .Select(p => p.Id)
+                .ToList();
+
+            if (activeProducts.Count > 0)
+            {
+                await IndexProductsAsync(activeProducts, cancellationToken);
+            }
+
+            foreach (var inactiveId in inactiveIds)
+            {
+                await DeleteProductAsync(inactiveId, cancellationToken);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to sync {Count} canonical products to Elasticsearch.", distinctIds.Count);
         }
     }
 
@@ -149,6 +207,7 @@ public sealed class ElasticsearchProductSearchService : IProductSearchService, I
         {
             try
             {
+                var normalizedBrand = string.IsNullOrWhiteSpace(rawBrand) ? null : rawBrand.Trim().ToLowerInvariant();
                 var searchResponse = await _client.SearchAsync<CanonicalProductDocument>(s => s
                     .Indices(_defaultIndex)
                     .Size(maxCandidates)
@@ -160,9 +219,11 @@ public sealed class ElasticsearchProductSearchService : IProductSearchService, I
                                 .Fields(new[] { "title^3", "brand^2", "model^2.5", "mpn^2" })
                                 .Fuzziness(new Fuzziness("AUTO"))));
 
-                            if (!string.IsNullOrWhiteSpace(rawBrand))
+                            b.MinimumShouldMatch(1);
+
+                            if (normalizedBrand is not null)
                             {
-                                b.Filter(f => f.Term(t => t.Field("brand").Value(rawBrand.Trim())));
+                                b.Filter(f => f.Term(t => t.Field("brand").Value(normalizedBrand)));
                             }
                         })
                     ), cancellationToken);
@@ -220,15 +281,18 @@ public sealed class ElasticsearchProductSearchService : IProductSearchService, I
         int page = 1,
         int pageSize = 20,
         string currency = "AED",
+        string? country = null,
         CancellationToken cancellationToken = default)
     {
         var targetCurrency = string.IsNullOrWhiteSpace(currency) ? "AED" : currency.Trim().ToUpperInvariant();
+        var countryCodes = ParseCountryCodes(country);
         var from = (page - 1) * pageSize;
 
         if (_isEnabled)
         {
             try
             {
+                var normalizedBrand = string.IsNullOrWhiteSpace(brand) ? null : brand.Trim().ToLowerInvariant();
                 var searchResponse = await _client.SearchAsync<CanonicalProductDocument>(s => s
                     .Indices(_defaultIndex)
                     .From(from)
@@ -243,43 +307,73 @@ public sealed class ElasticsearchProductSearchService : IProductSearchService, I
                                 .Fuzziness(new Fuzziness("AUTO"))));
                         }
 
-                        if (!string.IsNullOrWhiteSpace(brand))
+                        if (normalizedBrand is not null)
                         {
-                            b.Filter(f => f.Term(t => t.Field("brand").Value(brand.Trim())));
+                            b.Filter(f => f.Term(t => t.Field("brand").Value(normalizedBrand)));
                         }
 
                         if (!string.IsNullOrWhiteSpace(category))
                         {
                             b.Filter(f => f.Match(m => m.Field("categoryPath").Query(category.Trim())));
                         }
+
+                        if (countryCodes.Count > 0)
+                        {
+                            var loweredCountries = countryCodes.Select(c => FieldValue.String(c.ToLowerInvariant())).ToArray();
+                            b.Filter(f => f.Terms(t => t.Field("countries").Terms(new TermsQueryField(loweredCountries))));
+                        }
                     })), cancellationToken);
 
                 if (searchResponse.IsValidResponse)
                 {
-                    var items = searchResponse.Hits
+                    var hits = searchResponse.Hits
                         .Where(h => h.Source is not null && Guid.TryParse(h.Source.Id, out _))
+                        .ToList();
+
+                    Dictionary<Guid, CountryAggregate>? scopedAggregates = null;
+                    if (countryCodes.Count > 0 && hits.Count > 0)
+                    {
+                        var pageIds = hits.Select(h => Guid.Parse(h.Source!.Id)).ToList();
+                        scopedAggregates = await LoadCountryScopedAggregatesAsync(pageIds, countryCodes, cancellationToken);
+                    }
+
+                    var items = hits
                         .Select(h =>
                         {
-                            var lowest = h.Source!.LowestPriceAed;
-                            var highest = h.Source.HighestPriceAed;
-                            var lowestConverted = lowest.HasValue ? Mercora.Domain.Common.ExchangeRateHelper.Convert(lowest.Value, "AED", targetCurrency) : (decimal?)null;
-                            var highestConverted = highest.HasValue ? Mercora.Domain.Common.ExchangeRateHelper.Convert(highest.Value, "AED", targetCurrency) : (decimal?)null;
+                            var src = h.Source!;
+                            var id = Guid.Parse(src.Id);
+                            decimal? lowest = src.LowestPriceAed;
+                            decimal? highest = src.HighestPriceAed;
+                            var storeCount = src.StoreCount;
+                            IReadOnlyList<string> countries = src.Countries;
+
+                            if (scopedAggregates is not null && scopedAggregates.TryGetValue(id, out var agg))
+                            {
+                                lowest = agg.LowestPriceAed;
+                                highest = agg.HighestPriceAed;
+                                storeCount = agg.StoreCount;
+                                countries = agg.Countries;
+                            }
+
+                            var lowestConverted = lowest.HasValue ? ExchangeRateHelper.Convert(lowest.Value, "AED", targetCurrency) : (decimal?)null;
+                            var highestConverted = highest.HasValue ? ExchangeRateHelper.Convert(highest.Value, "AED", targetCurrency) : (decimal?)null;
 
                             return new ProductSearchResult(
-                                Guid.Parse(h.Source.Id),
-                                h.Source.MasterSku,
-                                h.Source.Title,
-                                h.Source.Brand,
-                                h.Source.Model,
-                                h.Source.EanOrUpc,
-                                h.Source.Mpn,
-                                h.Source.CategoryPath,
+                                id,
+                                src.MasterSku,
+                                src.Title,
+                                src.Brand,
+                                src.Model,
+                                src.EanOrUpc,
+                                src.Mpn,
+                                src.CategoryPath,
                                 lowest,
                                 highest,
-                                h.Source.StoreCount,
+                                storeCount,
                                 targetCurrency,
                                 lowestConverted,
-                                highestConverted);
+                                highestConverted,
+                                countries);
                         })
                         .ToList();
 
@@ -292,7 +386,7 @@ public sealed class ElasticsearchProductSearchService : IProductSearchService, I
             }
         }
 
-        return await DatabaseSearchProductsAsync(query, brand, category, page, pageSize, targetCurrency, cancellationToken);
+        return await DatabaseSearchProductsAsync(query, brand, category, page, pageSize, targetCurrency, countryCodes, cancellationToken);
     }
 
     private async Task<IReadOnlyList<ProductCandidate>> DatabaseSearchCandidatesAsync(
@@ -308,14 +402,20 @@ public sealed class ElasticsearchProductSearchService : IProductSearchService, I
         }
 
         var normalizedBrand = rawBrand?.Trim().ToLowerInvariant();
-        var q = _dbContext.CanonicalProducts.AsNoTracking().AsQueryable();
+        var q = _dbContext.CanonicalProducts
+            .AsNoTracking()
+            .Where(p => p.Status == CanonicalProductStatus.Active);
 
         if (!string.IsNullOrWhiteSpace(normalizedBrand))
         {
-            q = q.Where(p => p.Brand.ToLower() == normalizedBrand);
+            q = q.Where(p => p.Brand != null && p.Brand.ToLower() == normalizedBrand);
         }
 
-        var products = await q.Take(100).ToListAsync(cancellationToken);
+        var products = await q
+            .OrderByDescending(p => p.UpdatedAt)
+            .Take(100)
+            .ToListAsync(cancellationToken);
+
         var scored = new List<ProductCandidate>();
 
         foreach (var p in products)
@@ -342,14 +442,17 @@ public sealed class ElasticsearchProductSearchService : IProductSearchService, I
         int page,
         int pageSize,
         string currency,
+        IReadOnlyList<string> countryCodes,
         CancellationToken cancellationToken)
     {
-        var dbQuery = _dbContext.CanonicalProducts.AsNoTracking().AsQueryable();
+        var dbQuery = _dbContext.CanonicalProducts
+            .AsNoTracking()
+            .Where(p => p.Status == CanonicalProductStatus.Active);
 
         if (!string.IsNullOrWhiteSpace(brand))
         {
             var bLower = brand.Trim().ToLower();
-            dbQuery = dbQuery.Where(p => p.Brand.ToLower() == bLower);
+            dbQuery = dbQuery.Where(p => p.Brand != null && p.Brand.ToLower() == bLower);
         }
 
         if (!string.IsNullOrWhiteSpace(category))
@@ -363,35 +466,46 @@ public sealed class ElasticsearchProductSearchService : IProductSearchService, I
             var qLower = query.Trim().ToLower();
             dbQuery = dbQuery.Where(p =>
                 p.Title.ToLower().Contains(qLower) ||
-                p.Brand.ToLower().Contains(qLower) ||
+                (p.Brand != null && p.Brand.ToLower().Contains(qLower)) ||
                 (p.Model != null && p.Model.ToLower().Contains(qLower)) ||
                 (p.Mpn != null && p.Mpn.ToLower().Contains(qLower)));
         }
 
+        if (countryCodes.Count > 0)
+        {
+            var matchingStoreIds = await _dbContext.Stores
+                .AsNoTracking()
+                .Where(s => countryCodes.Contains(s.CountryCode))
+                .Select(s => s.Id)
+                .ToListAsync(cancellationToken);
+
+            var productIdsInCountries = _dbContext.StoreListings
+                .AsNoTracking()
+                .Where(l => l.CanonicalProductId.HasValue && matchingStoreIds.Contains(l.StoreId))
+                .Select(l => l.CanonicalProductId!.Value);
+
+            dbQuery = dbQuery.Where(p => productIdsInCountries.Contains(p.Id));
+        }
+
         var total = await dbQuery.LongCountAsync(cancellationToken);
         var list = await dbQuery
+            .OrderByDescending(p => p.UpdatedAt)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(cancellationToken);
 
         var productIds = list.Select(p => p.Id).ToList();
-        var listings = await _dbContext.StoreListings
-            .AsNoTracking()
-            .Where(l => l.CanonicalProductId.HasValue && productIds.Contains(l.CanonicalProductId.Value))
-            .ToListAsync(cancellationToken);
+        var aggregates = await LoadCountryScopedAggregatesAsync(productIds, countryCodes, cancellationToken);
 
         var items = list.Select(p =>
         {
-            var matchingListings = listings.Where(l => l.CanonicalProductId == p.Id).ToList();
-            var inStockPrices = matchingListings
-                .Where(l => l.InStock && l.CurrentPriceAed.HasValue)
-                .Select(l => l.CurrentPriceAed!.Value)
-                .ToList();
-
-            var lowest = inStockPrices.Count > 0 ? inStockPrices.Min() : (decimal?)null;
-            var highest = inStockPrices.Count > 0 ? inStockPrices.Max() : (decimal?)null;
-            var lowestConverted = lowest.HasValue ? Mercora.Domain.Common.ExchangeRateHelper.Convert(lowest.Value, "AED", currency) : (decimal?)null;
-            var highestConverted = highest.HasValue ? Mercora.Domain.Common.ExchangeRateHelper.Convert(highest.Value, "AED", currency) : (decimal?)null;
+            aggregates.TryGetValue(p.Id, out var agg);
+            var lowest = agg?.LowestPriceAed;
+            var highest = agg?.HighestPriceAed;
+            var storeCount = agg?.StoreCount ?? 0;
+            IReadOnlyList<string> countries = agg?.Countries ?? [];
+            var lowestConverted = lowest.HasValue ? ExchangeRateHelper.Convert(lowest.Value, "AED", currency) : (decimal?)null;
+            var highestConverted = highest.HasValue ? ExchangeRateHelper.Convert(highest.Value, "AED", currency) : (decimal?)null;
 
             return new ProductSearchResult(
                 p.Id,
@@ -404,29 +518,119 @@ public sealed class ElasticsearchProductSearchService : IProductSearchService, I
                 p.CategoryPath,
                 lowest,
                 highest,
-                matchingListings.Count,
+                storeCount,
                 currency,
                 lowestConverted,
-                highestConverted);
+                highestConverted,
+                countries);
         }).ToList();
 
         return new ProductSearchPagedResult(items, total, page, pageSize);
     }
 
-    private static CanonicalProductDocument MapToDocument(CanonicalProduct product) => new()
+    private async Task<List<CanonicalProductDocument>> BuildDocumentsWithAggregatesAsync(
+        IReadOnlyList<CanonicalProduct> products,
+        CancellationToken cancellationToken)
     {
-        Id = product.Id.ToString(),
-        MasterSku = product.MasterSku,
-        Title = product.Title,
-        Brand = product.Brand,
-        Model = product.Model,
-        EanOrUpc = product.EanOrUpc,
-        Mpn = product.Mpn,
-        CategoryPath = product.CategoryPath,
-        NormalizedSpecsJson = product.NormalizedSpecsJson,
-        CreatedAt = product.CreatedAt,
-        UpdatedAt = product.UpdatedAt
-    };
+        var productIds = products.Select(p => p.Id).ToList();
+        var aggregates = await LoadCountryScopedAggregatesAsync(productIds, [], cancellationToken);
+
+        return products.Select(p =>
+        {
+            aggregates.TryGetValue(p.Id, out var agg);
+            return new CanonicalProductDocument
+            {
+                Id = p.Id.ToString(),
+                MasterSku = p.MasterSku,
+                Title = p.Title,
+                Brand = p.Brand,
+                Model = p.Model,
+                EanOrUpc = p.EanOrUpc,
+                Mpn = p.Mpn,
+                CategoryPath = p.CategoryPath,
+                NormalizedSpecsJson = p.NormalizedSpecsJson,
+                LowestPriceAed = agg?.LowestPriceAed,
+                HighestPriceAed = agg?.HighestPriceAed,
+                StoreCount = agg?.StoreCount ?? 0,
+                InStockStoreCount = agg?.InStockStoreCount ?? 0,
+                Countries = agg?.Countries.ToList() ?? [],
+                CreatedAt = p.CreatedAt,
+                UpdatedAt = p.UpdatedAt
+            };
+        }).ToList();
+    }
+
+    private async Task<Dictionary<Guid, CountryAggregate>> LoadCountryScopedAggregatesAsync(
+        IReadOnlyCollection<Guid> productIds,
+        IReadOnlyList<string> countryCodes,
+        CancellationToken cancellationToken)
+    {
+        if (productIds.Count == 0)
+        {
+            return [];
+        }
+
+        var stores = await _dbContext.Stores
+            .AsNoTracking()
+            .ToDictionaryAsync(s => s.Id, s => s.CountryCode.ToUpperInvariant(), cancellationToken);
+
+        var countryFilter = countryCodes.Count > 0 ? countryCodes.ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
+
+        var listings = await _dbContext.StoreListings
+            .AsNoTracking()
+            .Where(l => l.CanonicalProductId.HasValue && productIds.Contains(l.CanonicalProductId.Value))
+            .ToListAsync(cancellationToken);
+
+        var result = new Dictionary<Guid, CountryAggregate>();
+
+        foreach (var group in listings.GroupBy(l => l.CanonicalProductId!.Value))
+        {
+            var filtered = group
+                .Select(l =>
+                {
+                    stores.TryGetValue(l.StoreId, out var cc);
+                    return (Listing: l, CountryCode: cc);
+                })
+                .Where(x => countryFilter is null || (x.CountryCode is not null && countryFilter.Contains(x.CountryCode)))
+                .ToList();
+
+            var inStockPrices = filtered
+                .Where(x => x.Listing.InStock && x.Listing.CurrentPriceAed.HasValue)
+                .Select(x => x.Listing.CurrentPriceAed!.Value)
+                .ToList();
+
+            var lowest = inStockPrices.Count > 0 ? inStockPrices.Min() : (decimal?)null;
+            var highest = inStockPrices.Count > 0 ? inStockPrices.Max() : (decimal?)null;
+            var storeCount = filtered.Select(x => x.Listing.StoreId).Distinct().Count();
+            var inStockStoreCount = filtered.Where(x => x.Listing.InStock).Select(x => x.Listing.StoreId).Distinct().Count();
+            var countries = filtered
+                .Where(x => !string.IsNullOrWhiteSpace(x.CountryCode))
+                .Select(x => x.CountryCode!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(c => c, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            result[group.Key] = new CountryAggregate(lowest, highest, storeCount, inStockStoreCount, countries);
+        }
+
+        return result;
+    }
+
+    public static IReadOnlyList<string> ParseCountryCodes(string? country)
+    {
+        if (string.IsNullOrWhiteSpace(country))
+        {
+            return [];
+        }
+
+        return country
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(c => c.ToUpperInvariant())
+            .Where(c => c.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(c => c, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
 
     private static HashSet<string> Tokenize(string text)
     {
@@ -448,4 +652,11 @@ public sealed class ElasticsearchProductSearchService : IProductSearchService, I
 
         return Math.Round((decimal)intersection / total, 3);
     }
+
+    private sealed record CountryAggregate(
+        decimal? LowestPriceAed,
+        decimal? HighestPriceAed,
+        int StoreCount,
+        int InStockStoreCount,
+        IReadOnlyList<string> Countries);
 }

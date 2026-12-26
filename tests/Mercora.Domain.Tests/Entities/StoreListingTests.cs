@@ -132,5 +132,81 @@ public class StoreListingTests
         listing.CurrentPrice.ShouldBe(53350m);
         listing.CurrentPriceUsd.ShouldBe(1100m);
     }
+
+    [Fact]
+    public void Create_treats_non_positive_price_as_unpriced_out_of_stock()
+    {
+        var listing = StoreListing.Create(
+            Guid.NewGuid(),
+            "SKU-ZERO",
+            "https://example.com/zero",
+            "Zero Price Item",
+            "Brand",
+            0m,
+            100m,
+            true,
+            "Seller",
+            false,
+            "{}",
+            Now).Value;
+
+        listing.CurrentPrice.ShouldBeNull();
+        listing.OriginalPrice.ShouldBeNull();
+        listing.CurrentPriceUsd.ShouldBeNull();
+        listing.OriginalPriceUsd.ShouldBeNull();
+        listing.InStock.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Create_normalizes_original_price_when_equal_or_lower_than_current_price()
+    {
+        var listing = StoreListing.Create(
+            Guid.NewGuid(),
+            "SKU-EQ",
+            "https://example.com/eq",
+            "Undiscounted Item",
+            "Brand",
+            250m,
+            250m,
+            true,
+            "Amazon.ae",
+            true,
+            "{}",
+            Now).Value;
+
+        listing.CurrentPrice.ShouldBe(250m);
+        listing.OriginalPrice.ShouldBeNull();
+        listing.OriginalPriceUsd.ShouldBeNull();
+    }
+
+    [Fact]
+    public void UpdateCrawlPrice_clears_seller_when_oos_and_preserves_seller_when_in_stock_with_null_seller()
+    {
+        var listing = StoreListing.Create(
+            Guid.NewGuid(),
+            "SKU-BB",
+            "https://amazon.ae/dp/B001",
+            "Buy Box Item",
+            "Sony",
+            1000m,
+            1200m,
+            true,
+            "Amazon.ae",
+            true,
+            "{}",
+            Now).Value;
+
+        var unchanged = listing.UpdateCrawlPrice(1000m, 1000m, true, null, true, Now.AddHours(1));
+        unchanged.ShouldBeFalse();
+        listing.SellerName.ShouldBe("Amazon.ae");
+        listing.OriginalPrice.ShouldBeNull();
+
+        var wentOos = listing.UpdateCrawlPrice(null, 1200m, true, null, false, Now.AddHours(2));
+        wentOos.ShouldBeTrue();
+        listing.CurrentPrice.ShouldBeNull();
+        listing.OriginalPrice.ShouldBeNull();
+        listing.InStock.ShouldBeFalse();
+        listing.SellerName.ShouldBeNull();
+    }
 }
 

@@ -4,7 +4,7 @@ public sealed record ProductCandidate(
     Guid CanonicalProductId,
     string MasterSku,
     string Title,
-    string Brand,
+    string? Brand,
     string? Model,
     decimal MatchScore);
 
@@ -12,7 +12,7 @@ public sealed record ProductSearchResult(
     Guid Id,
     string MasterSku,
     string Title,
-    string Brand,
+    string? Brand,
     string? Model,
     string? EanOrUpc,
     string? Mpn,
@@ -22,7 +22,8 @@ public sealed record ProductSearchResult(
     int StoreCount,
     string Currency = "AED",
     decimal? LowestPrice = null,
-    decimal? HighestPrice = null);
+    decimal? HighestPrice = null,
+    IReadOnlyList<string>? Countries = null);
 
 public sealed record ProductSearchPagedResult(
     IReadOnlyList<ProductSearchResult> Items,
@@ -46,5 +47,6 @@ public interface IProductSearchService
         int page = 1,
         int pageSize = 20,
         string currency = "AED",
+        string? country = null,
         CancellationToken cancellationToken = default);
 }

@@ -1,4 +1,5 @@
 using Mercora.Domain.Entities;
+using Mercora.Domain.Enums;
 using Shouldly;
 
 namespace Mercora.Domain.Tests.Entities;
@@ -100,5 +101,32 @@ public class UserTests
         var result = User.Create(null, "Kian", "hash", Now);
 
         Should.Throw<InvalidOperationException>(() => result.Value);
+    }
+
+    [Fact]
+    public void AssignToOrganization_and_SetRole_enforce_utc_and_non_empty_org()
+    {
+        var user = User.Create("kian@example.com", "Kian", "hash", Now).Value;
+        var orgId = Guid.NewGuid();
+        var nonUtc = new DateTimeOffset(2026, 8, 31, 12, 0, 0, TimeSpan.FromHours(3));
+
+        user.OrganizationId.ShouldBeNull();
+        user.Role.ShouldBe(UserRole.Member);
+
+        Should.Throw<ArgumentException>(() => user.AssignToOrganization(Guid.Empty, UserRole.Owner, Now));
+        Should.Throw<ArgumentException>(() => user.AssignToOrganization(orgId, UserRole.Owner, nonUtc));
+        Should.Throw<ArgumentException>(() => user.SetRole(UserRole.Admin, nonUtc));
+
+        user.AssignToOrganization(orgId, UserRole.Owner, Now.AddMinutes(5));
+        user.OrganizationId.ShouldBe(orgId);
+        user.Role.ShouldBe(UserRole.Owner);
+        user.UpdatedAt.ShouldBe(Now.AddMinutes(5));
+
+        user.SetRole(UserRole.Admin, Now.AddMinutes(10));
+        user.Role.ShouldBe(UserRole.Admin);
+        user.UpdatedAt.ShouldBe(Now.AddMinutes(10));
+
+        Should.Throw<ArgumentOutOfRangeException>(() => user.AssignToOrganization(orgId, (UserRole)99, Now.AddMinutes(15)));
+        Should.Throw<ArgumentOutOfRangeException>(() => user.SetRole((UserRole)99, Now.AddMinutes(15)));
     }
 }

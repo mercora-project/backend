@@ -155,4 +155,109 @@ public class IngestStoreListingHandlerTests
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe(Mercora.Domain.Common.ErrorCodes.Invalid);
     }
+
+    [Fact]
+    public async Task Unpriced_oos_new_listing_creates_null_price_oos_period()
+    {
+        var repo = new FakeStoreListingRepository();
+        var handler = new IngestStoreListingHandler(new IngestStoreListingValidator(), repo);
+
+        var command = new IngestStoreListingCommand(
+            Guid.NewGuid(),
+            "SKU-OOS-1",
+            "https://amazon.ae/dp/OOS1",
+            "Out of Stock Item",
+            "Sony",
+            CurrentPriceAed: null,
+            OriginalPriceAed: 500m,
+            InStock: true,
+            SellerName: null,
+            IsPrimeOrExpress: false,
+            RawAttributesJson: "{\"is_first_party\":false}",
+            CrawledAt: Now);
+
+        var result = await handler.HandleAsync(command, CancellationToken.None);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.CurrentPrice.ShouldBeNull();
+        repo.PricePeriods.Count.ShouldBe(1);
+        repo.PricePeriods[0].Price.ShouldBeNull();
+        repo.PricePeriods[0].OriginalPrice.ShouldBeNull();
+        repo.PricePeriods[0].InStock.ShouldBeFalse();
+        repo.PricePeriods[0].PriceChanged.ShouldBeFalse();
+        repo.PricePeriods[0].IsFirstParty.ShouldBe(false);
+    }
+
+    [Fact]
+    public async Task Buy_box_seller_takeover_and_in_stock_null_seller_are_handled_accurately()
+    {
+        var repo = new FakeStoreListingRepository();
+        var handler = new IngestStoreListingHandler(new IngestStoreListingValidator(), repo);
+        var storeId = Guid.NewGuid();
+
+        var initial = new IngestStoreListingCommand(
+            storeId,
+            "SKU-BB-1",
+            "https://amazon.ae/dp/BB1",
+            "Headphones",
+            "Sony",
+            CurrentPriceAed: 1000m,
+            OriginalPriceAed: 1000m,
+            InStock: true,
+            SellerName: "Amazon.ae",
+            IsPrimeOrExpress: true,
+            RawAttributesJson: "{\"is_first_party\":true}",
+            CrawledAt: Now);
+
+        await handler.HandleAsync(initial, CancellationToken.None);
+        repo.PricePeriods.Count.ShouldBe(1);
+        repo.PricePeriods[0].OriginalPrice.ShouldBeNull();
+        repo.PricePeriods[0].DiscountPercent.ShouldBeNull();
+        repo.PricePeriods[0].IsFirstParty.ShouldBe(true);
+
+        var nullSellerSibling = initial with
+        {
+            SellerName = null,
+            RawAttributesJson = "{}",
+            CrawledAt = Now.AddHours(1)
+        };
+        await handler.HandleAsync(nullSellerSibling, CancellationToken.None);
+        repo.PricePeriods.Count.ShouldBe(1);
+        repo.PricePeriods[0].LastConfirmedAt.ShouldBe(Now.AddHours(1));
+
+        var takeover = initial with
+        {
+            SellerName = "3P Seller",
+            RawAttributesJson = "{\"is_first_party\":false}",
+            CrawledAt = Now.AddHours(2)
+        };
+        await handler.HandleAsync(takeover, CancellationToken.None);
+        repo.PricePeriods.Count.ShouldBe(2);
+        repo.PricePeriods[0].IsCurrent.ShouldBeFalse();
+        repo.PricePeriods[1].SellerChanged.ShouldBeTrue();
+        repo.PricePeriods[1].PriceChanged.ShouldBeFalse();
+        repo.PricePeriods[1].PreviousSellerName.ShouldBe("Amazon.ae");
+        repo.PricePeriods[1].SellerName.ShouldBe("3P Seller");
+        repo.PricePeriods[1].IsFirstParty.ShouldBe(false);
+        repo.PricePeriods[1].PriceChangePercent.ShouldBeNull();
+
+        var oos = takeover with
+        {
+            CurrentPriceAed = null,
+            OriginalPriceAed = null,
+            InStock = false,
+            SellerName = null,
+            RawAttributesJson = "{}",
+            CrawledAt = Now.AddHours(3)
+        };
+        await handler.HandleAsync(oos, CancellationToken.None);
+        repo.PricePeriods.Count.ShouldBe(3);
+        repo.PricePeriods[2].Price.ShouldBeNull();
+        repo.PricePeriods[2].InStock.ShouldBeFalse();
+        repo.PricePeriods[2].SellerName.ShouldBeNull();
+        repo.PricePeriods[2].PreviousSellerName.ShouldBe("3P Seller");
+        repo.PricePeriods[2].StockChanged.ShouldBeTrue();
+        repo.PricePeriods[2].SellerChanged.ShouldBeTrue();
+        repo.PricePeriods[2].PriceChanged.ShouldBeTrue();
+    }
 }

@@ -37,6 +37,27 @@ public sealed class StoreConfiguration : IEntityTypeConfiguration<Store>
             .HasDefaultValue("AED")
             .IsRequired();
 
+        builder.Property(s => s.CrawlerKey)
+            .HasColumnName("crawler_key")
+            .HasMaxLength(50)
+            .IsRequired();
+
+        builder.Property(s => s.DiscoveryIntervalHours)
+            .HasColumnName("discovery_interval_hours")
+            .HasDefaultValue(168)
+            .IsRequired();
+
+        builder.Property(s => s.RefreshIntervalMinutes)
+            .HasColumnName("refresh_interval_minutes")
+            .HasDefaultValue(30)
+            .IsRequired();
+
+        builder.Property(s => s.LastDiscoveryTriggeredAt)
+            .HasColumnName("last_discovery_triggered_at");
+
+        builder.Property(s => s.LastRefreshDispatchedAt)
+            .HasColumnName("last_refresh_dispatched_at");
+
         builder.Property(s => s.IsActive)
             .HasColumnName("is_active")
             .HasDefaultValue(true)
@@ -50,8 +71,11 @@ public sealed class StoreConfiguration : IEntityTypeConfiguration<Store>
             .HasColumnName("updated_at")
             .IsRequired();
 
-        builder.HasIndex(s => s.Domain)
+        builder.HasIndex(s => new { s.Domain, s.CountryCode })
             .IsUnique()
-            .HasDatabaseName("ix_stores_domain");
+            .HasDatabaseName("uq_stores_domain_country");
+
+        builder.HasIndex(s => s.CrawlerKey)
+            .HasDatabaseName("ix_stores_crawler_key");
     }
 }

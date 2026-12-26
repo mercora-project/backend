@@ -1,4 +1,5 @@
 using Mercora.Domain.Common;
+using Mercora.Domain.Enums;
 
 namespace Mercora.Domain.Entities;
 
@@ -12,7 +13,7 @@ public sealed class CanonicalProduct : Entity<Guid>
         Guid id,
         string masterSku,
         string title,
-        string brand,
+        string? brand,
         string? model,
         string? eanOrUpc,
         string? mpn,
@@ -29,6 +30,7 @@ public sealed class CanonicalProduct : Entity<Guid>
         Mpn = mpn;
         CategoryPath = categoryPath;
         NormalizedSpecsJson = normalizedSpecsJson;
+        Status = CanonicalProductStatus.Active;
         CreatedAt = now;
         UpdatedAt = now;
     }
@@ -37,7 +39,7 @@ public sealed class CanonicalProduct : Entity<Guid>
 
     public string Title { get; private set; } = null!;
 
-    public string Brand { get; private set; } = null!;
+    public string? Brand { get; private set; }
 
     public string? Model { get; private set; }
 
@@ -48,6 +50,10 @@ public sealed class CanonicalProduct : Entity<Guid>
     public string? CategoryPath { get; private set; }
 
     public string NormalizedSpecsJson { get; private set; } = "{}";
+
+    public CanonicalProductStatus Status { get; private set; } = CanonicalProductStatus.Active;
+
+    public Guid? MergedIntoId { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
 
@@ -74,16 +80,11 @@ public sealed class CanonicalProduct : Entity<Guid>
             return Result.Fail<CanonicalProduct>(Error.Invalid("Title is required."));
         }
 
-        if (string.IsNullOrWhiteSpace(brand))
-        {
-            return Result.Fail<CanonicalProduct>(Error.Invalid("Brand is required."));
-        }
-
         return Result.Ok(new CanonicalProduct(
             Guid.NewGuid(),
             masterSku.Trim().ToUpperInvariant(),
             title.Trim(),
-            brand.Trim(),
+            NormalizeOptional(brand),
             NormalizeOptional(model),
             NormalizeOptional(eanOrUpc),
             NormalizeOptional(mpn),
@@ -94,7 +95,7 @@ public sealed class CanonicalProduct : Entity<Guid>
 
     public void UpdateDetails(
         string title,
-        string brand,
+        string? brand,
         string? model,
         string? categoryPath,
         DateTimeOffset now)
@@ -104,11 +105,7 @@ public sealed class CanonicalProduct : Entity<Guid>
             Title = title.Trim();
         }
 
-        if (!string.IsNullOrWhiteSpace(brand))
-        {
-            Brand = brand.Trim();
-        }
-
+        Brand = NormalizeOptional(brand) ?? Brand;
         Model = NormalizeOptional(model) ?? Model;
         CategoryPath = NormalizeOptional(categoryPath) ?? CategoryPath;
         Touch(now);
@@ -132,6 +129,29 @@ public sealed class CanonicalProduct : Entity<Guid>
     public void UpdateNormalizedSpecs(string normalizedSpecsJson, DateTimeOffset now)
     {
         NormalizedSpecsJson = string.IsNullOrWhiteSpace(normalizedSpecsJson) ? "{}" : normalizedSpecsJson.Trim();
+        Touch(now);
+    }
+
+    public void MarkMergedInto(Guid targetCanonicalProductId, DateTimeOffset now)
+    {
+        if (targetCanonicalProductId == Guid.Empty)
+        {
+            throw new ArgumentException("Target canonical product ID cannot be empty.", nameof(targetCanonicalProductId));
+        }
+
+        if (targetCanonicalProductId == Id)
+        {
+            throw new InvalidOperationException("A canonical product cannot be merged into itself.");
+        }
+
+        Status = CanonicalProductStatus.Merged;
+        MergedIntoId = targetCanonicalProductId;
+        Touch(now);
+    }
+
+    public void Archive(DateTimeOffset now)
+    {
+        Status = CanonicalProductStatus.Archived;
         Touch(now);
     }
 

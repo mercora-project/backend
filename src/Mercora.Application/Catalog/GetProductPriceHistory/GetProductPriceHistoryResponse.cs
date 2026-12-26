@@ -6,12 +6,18 @@ public sealed record PricePointDto(
     string StoreName,
     string StoreDomain,
     string StoreSku,
-    decimal Price,
+    decimal? Price,
     decimal? OriginalPrice,
     decimal? PreviousPrice,
     decimal? PriceChangePercent,
     bool InStock,
-    bool IsCurrent);
+    bool IsCurrent,
+    string CountryCode = "AE",
+    string? SellerName = null,
+    bool? IsFirstParty = null,
+    bool PriceChanged = false,
+    bool StockChanged = false,
+    bool SellerChanged = false);
 
 public sealed record StorePriceSummaryDto(
     Guid StoreId,
@@ -19,7 +25,8 @@ public sealed record StorePriceSummaryDto(
     string StoreDomain,
     decimal? CurrentPrice,
     decimal? LowestPrice,
-    decimal? HighestPrice);
+    decimal? HighestPrice,
+    string CountryCode = "AE");
 
 public sealed record GetProductPriceHistoryResponse(
     Guid CanonicalProductId,

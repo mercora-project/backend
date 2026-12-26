@@ -16,13 +16,14 @@ public sealed record CanonicalListingItem(
     DateTimeOffset LastCrawledAt,
     string Currency = "AED",
     decimal? CurrentPrice = null,
-    decimal? OriginalPrice = null);
+    decimal? OriginalPrice = null,
+    string CountryCode = "AE");
 
 public sealed record GetCanonicalProductByIdResponse(
     Guid Id,
     string MasterSku,
     string Title,
-    string Brand,
+    string? Brand,
     string? Model,
     string? EanOrUpc,
     string? Mpn,

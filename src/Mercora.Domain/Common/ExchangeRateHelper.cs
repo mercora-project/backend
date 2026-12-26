@@ -14,6 +14,12 @@ public static class ExchangeRateHelper
         ["EGP"] = 48.500000m
     };
 
+    public static int GetDecimalPlaces(string currency)
+    {
+        var norm = string.IsNullOrWhiteSpace(currency) ? "AED" : currency.Trim().ToUpperInvariant();
+        return norm is "KWD" or "BHD" or "OMR" ? 3 : 2;
+    }
+
     public static decimal GetDefaultFxRate(string currency)
     {
         var norm = string.IsNullOrWhiteSpace(currency) ? "AED" : currency.Trim().ToUpperInvariant();
@@ -35,7 +41,7 @@ public static class ExchangeRateHelper
             ? customFxRate.Value
             : GetDefaultFxRate(targetCurrency);
 
-        return Math.Round(amountUsd * rate, 2);
+        return Math.Round(amountUsd * rate, GetDecimalPlaces(targetCurrency));
     }
 
     public static decimal Convert(decimal amount, string sourceCurrency, string targetCurrency)

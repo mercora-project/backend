@@ -37,4 +37,7 @@ internal sealed class UserRepository(AppDbContext context) : IUserRepository
 
     public Task<User?> GetByIdAsync(long id, CancellationToken cancellationToken)
         => context.Users.FirstOrDefaultAsync(user => user.Id == id, cancellationToken);
+
+    public Task SaveChangesAsync(CancellationToken cancellationToken)
+        => context.SaveChangesAsync(cancellationToken);
 }

@@ -80,4 +80,57 @@ public class GetProductPriceHistoryHandlerTests
         noonSummary.StoreName.ShouldBe("Noon");
         noonSummary.CurrentPrice.ShouldBe(3699m);
     }
+
+    [Fact]
+    public async Task HandleAsync_ResolvesMergedProductAndFiltersByCountry()
+    {
+        var canonicalRepo = new FakeCanonicalProductRepository();
+        var listingRepo = new FakeStoreListingRepository();
+        var storeRepo = new FakeStoreRepository();
+        var cacheService = new FakeCacheService();
+        var handler = new GetProductPriceHistoryHandler(canonicalRepo, listingRepo, storeRepo, cacheService);
+
+        var target = CanonicalProduct.Create(
+            "MERC-TARGET", "Galaxy S25", "Samsung", "S25", null, null, "Phones", "{}", Now).Value;
+        var merged = CanonicalProduct.Create(
+            "MERC-MERGED", "Galaxy S25 Dup", "Samsung", "S25", null, null, "Phones", "{}", Now).Value;
+        merged.MarkMergedInto(target.Id, Now.AddMinutes(1));
+
+        canonicalRepo.Products.Add(target);
+        canonicalRepo.Products.Add(merged);
+
+        var storeAe = Store.Create("Amazon", "www.amazon.ae", "AE", "AED", Now, crawlerKey: "amazon").Value;
+        var storeSa = Store.Create("eXtra", "extra.com", "SA", "SAR", Now, crawlerKey: "extra").Value;
+        storeRepo.Stores.Add(storeAe);
+        storeRepo.Stores.Add(storeSa);
+
+        var listingAe = StoreListing.Create(
+            storeAe.Id, "SKU-AE-1", "https://www.amazon.ae/dp/2", "Galaxy S25", "Samsung", 3200m, null, true, "Amazon.ae", true, "{}", Now, "AED").Value;
+        listingAe.MatchTo(target.Id, 1m, Mercora.Domain.Enums.MatchAlgorithm.ExactBarcode, Now);
+
+        var listingSa = StoreListing.Create(
+            storeSa.Id, "SKU-SA-1", "https://extra.com/p/2", "Galaxy S25", "Samsung", 3400m, null, true, "eXtra", false, "{}", Now, "SAR").Value;
+        listingSa.MatchTo(target.Id, 1m, Mercora.Domain.Enums.MatchAlgorithm.ExactBarcode, Now);
+
+        canonicalRepo.Listings.Add(listingAe);
+        canonicalRepo.Listings.Add(listingSa);
+        listingRepo.Listings.Add(listingAe);
+        listingRepo.Listings.Add(listingSa);
+
+        var pAe = ListingPricePeriod.StartNew(listingAe.Id, 3200m, null, true, "Amazon.ae", null, Now, "AED", isFirstParty: true, priceChanged: true).Value;
+        var pSa = ListingPricePeriod.StartNew(listingSa.Id, 3400m, null, true, "eXtra", null, Now, "SAR", isFirstParty: true, priceChanged: true).Value;
+        listingRepo.PricePeriods.Add(pAe);
+        listingRepo.PricePeriods.Add(pSa);
+
+        var result = await handler.HandleAsync(new GetProductPriceHistoryQuery(merged.Id, "AED", "AE"), CancellationToken.None);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.CanonicalProductId.ShouldBe(target.Id);
+        result.Value.Stores.Count.ShouldBe(1);
+        result.Value.Stores[0].CountryCode.ShouldBe("AE");
+        result.Value.Timeline.Count.ShouldBe(1);
+        result.Value.Timeline[0].CountryCode.ShouldBe("AE");
+        result.Value.Timeline[0].SellerName.ShouldBe("Amazon.ae");
+        result.Value.Timeline[0].IsFirstParty.ShouldBe(true);
+    }
 }

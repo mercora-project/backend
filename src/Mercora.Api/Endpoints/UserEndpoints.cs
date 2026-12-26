@@ -14,11 +14,11 @@ public static class UserEndpoints
     {
         var group = app.MapGroup("/users").WithTags("Users");
 
-        group.MapPost("/", RegisterAsync);
+        group.MapPost("/", RegisterAsync).RequireRateLimiting("auth");
         group.MapGet("/me", GetMeAsync).RequireAuthorization();
-        group.MapPost("/login", LoginAsync);
-        group.MapPost("/forgot-password", ForgotPasswordAsync);
-        group.MapPost("/reset-password", ResetPasswordAsync);
+        group.MapPost("/login", LoginAsync).RequireRateLimiting("auth");
+        group.MapPost("/forgot-password", ForgotPasswordAsync).RequireRateLimiting("auth");
+        group.MapPost("/reset-password", ResetPasswordAsync).RequireRateLimiting("auth");
     }
 
     private static async Task<IResult> RegisterAsync(

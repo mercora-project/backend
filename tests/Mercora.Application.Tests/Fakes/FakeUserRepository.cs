@@ -47,6 +47,9 @@ internal sealed class FakeUserRepository : IUserRepository
     public Task<User?> GetByIdAsync(long id, CancellationToken cancellationToken)
         => Task.FromResult(Added.FirstOrDefault(user => user.Id == id));
 
+    public Task SaveChangesAsync(CancellationToken cancellationToken)
+        => Task.CompletedTask;
+
     private void AssignIdIfZero(User user)
     {
         if (user.Id == 0)

@@ -24,6 +24,12 @@ public static class DependencyInjection
         services.AddScoped<Catalog.GetCanonicalProduct.GetCanonicalProductByIdHandler>();
         services.AddScoped<Catalog.SearchProducts.SearchProductsHandler>();
         services.AddScoped<Catalog.GetProductPriceHistory.GetProductPriceHistoryHandler>();
+        services.AddScoped<Crawling.CrawlerDispatchService>();
+        services.AddScoped<Admin.MergeCanonicalProductsHandler>();
+        services.AddScoped<Admin.ExcludeListingMatchHandler>();
+        services.AddScoped<Alerts.AlertProcessingService>();
+        services.AddScoped<Alerts.AlertRuleHandlers>();
+        services.AddScoped<Organizations.OrganizationHandlers>();
 
         return services;
     }

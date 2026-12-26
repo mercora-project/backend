@@ -74,4 +74,81 @@ public class GetCanonicalProductByIdHandlerTests
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe(Mercora.Domain.Common.ErrorCodes.NotFound);
     }
+
+    [Fact]
+    public async Task Merged_product_redirects_to_active_target_and_filters_by_country()
+    {
+        var canonicalRepo = new FakeCanonicalProductRepository();
+        var storeRepo = new FakeStoreRepository();
+        var cacheService = new FakeCacheService();
+        var handler = new GetCanonicalProductByIdHandler(canonicalRepo, cacheService, storeRepo);
+
+        var target = CanonicalProduct.Create(
+            "MERC-TARGET", "iPhone 16 Pro", "Apple", "16 Pro", null, null, "Phones", "{}", Now).Value;
+        var merged = CanonicalProduct.Create(
+            "MERC-MERGED", "iPhone 16 Pro Old", "Apple", "16 Pro", null, null, "Phones", "{}", Now).Value;
+        merged.MarkMergedInto(target.Id, Now.AddMinutes(5));
+
+        canonicalRepo.Products.Add(target);
+        canonicalRepo.Products.Add(merged);
+
+        var storeAe = Store.Create("Amazon", "www.amazon.ae", "AE", "AED", Now, crawlerKey: "amazon").Value;
+        var storeSa = Store.Create("Carrefour", "www.carrefourksa.com", "SA", "SAR", Now, crawlerKey: "carrefour").Value;
+        storeRepo.Stores.Add(storeAe);
+        storeRepo.Stores.Add(storeSa);
+
+        var listingAe = StoreListing.Create(
+            storeAe.Id, "SKU-AE", "https://www.amazon.ae/dp/1", "iPhone 16 Pro", "Apple", 4500m, null, true, "Amazon.ae", true, "{}", Now, "AED").Value;
+        listingAe.MatchTo(target.Id, 1m, Mercora.Domain.Enums.MatchAlgorithm.ExactBarcode, Now);
+
+        var listingSa = StoreListing.Create(
+            storeSa.Id, "SKU-SA", "https://www.carrefourksa.com/p/1", "iPhone 16 Pro", "Apple", 4000m, null, true, "Carrefour", false, "{}", Now, "SAR").Value;
+        listingSa.MatchTo(target.Id, 1m, Mercora.Domain.Enums.MatchAlgorithm.ExactBarcode, Now);
+
+        canonicalRepo.Listings.Add(listingAe);
+        canonicalRepo.Listings.Add(listingSa);
+
+        var allGcc = await handler.HandleAsync(new GetCanonicalProductByIdQuery(merged.Id, "AED"), CancellationToken.None);
+        allGcc.IsSuccess.ShouldBeTrue();
+        allGcc.Value.Id.ShouldBe(target.Id);
+        allGcc.Value.Listings.Count.ShouldBe(2);
+        allGcc.Value.Listings.Select(l => l.CountryCode).ShouldBe(["AE", "SA"], ignoreOrder: true);
+
+        var uaeOnly = await handler.HandleAsync(new GetCanonicalProductByIdQuery(merged.Id, "AED", "AE"), CancellationToken.None);
+        uaeOnly.IsSuccess.ShouldBeTrue();
+        uaeOnly.Value.Id.ShouldBe(target.Id);
+        uaeOnly.Value.Listings.Count.ShouldBe(1);
+        uaeOnly.Value.Listings[0].CountryCode.ShouldBe("AE");
+        uaeOnly.Value.LowestPriceAed.ShouldBe(4500m);
+        uaeOnly.Value.HighestPriceAed.ShouldBe(4500m);
+    }
+
+    [Fact]
+    public async Task Native_kwd_three_decimal_price_avoids_double_conversion_drift()
+    {
+        var canonicalRepo = new FakeCanonicalProductRepository();
+        var storeRepo = new FakeStoreRepository();
+        var cacheService = new FakeCacheService();
+        var handler = new GetCanonicalProductByIdHandler(canonicalRepo, cacheService, storeRepo);
+
+        var product = CanonicalProduct.Create(
+            "MERC-KW-1", "Jarir KW Item", "HP", "Laptop", null, null, "Laptops", "{}", Now).Value;
+        canonicalRepo.Products.Add(product);
+
+        var kwStore = Store.Create("Jarir Bookstore", "www.jarir.com", "KW", "KWD", Now, crawlerKey: "jarir").Value;
+        storeRepo.Stores.Add(kwStore);
+
+        var kwListing = StoreListing.Create(
+            kwStore.Id, "KW-1", "https://www.jarir.com/kw-en/p/1", "Jarir KW Item", "HP", 123.456m, 150.789m, true, "Jarir Bookstore", false, "{}", Now, "KWD").Value;
+        kwListing.MatchTo(product.Id, 1m, Mercora.Domain.Enums.MatchAlgorithm.ExactBarcode, Now);
+        canonicalRepo.Listings.Add(kwListing);
+
+        var result = await handler.HandleAsync(new GetCanonicalProductByIdQuery(product.Id, "KWD", "KW"), CancellationToken.None);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.LowestPrice.ShouldBe(123.456m);
+        result.Value.HighestPrice.ShouldBe(123.456m);
+        result.Value.Listings[0].CurrentPrice.ShouldBe(123.456m);
+        result.Value.Listings[0].OriginalPrice.ShouldBe(150.789m);
+    }
 }

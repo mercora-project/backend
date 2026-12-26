@@ -30,17 +30,42 @@ public sealed class ResolveListingMatchHandler(
             return Result.Fail<ResolveListingMatchResponse>(Error.NotFound("Store listing not found."));
         }
 
+        var extracted = ListingAttributeExtractor.Extract(listing.RawAttributesJson);
+        var eanOrUpc = FirstNonEmpty(command.EanOrUpc, extracted.EanOrUpc);
+        var model = FirstNonEmpty(command.Model, extracted.Model);
+        var mpn = FirstNonEmpty(command.Mpn, extracted.Mpn);
+        var categoryPath = FirstNonEmpty(command.CategoryPath, extracted.CategoryPath);
+        var brand = string.IsNullOrWhiteSpace(listing.RawBrand) ? null : listing.RawBrand.Trim();
+        var normalizedBrand = brand?.ToLowerInvariant();
+
+        var identifiers = BuildIdentifierList(eanOrUpc, mpn, model, brand);
+        var excludedIds = await canonicalProducts.GetExcludedCanonicalProductIdsAsync(listing.Id, cancellationToken);
         var now = timeProvider.GetUtcNow();
 
-        if (!string.IsNullOrWhiteSpace(command.EanOrUpc))
+        if (eanOrUpc is not null)
         {
-            var barcodeMatch = await canonicalProducts.GetByEanOrUpcAsync(
-                command.EanOrUpc.Trim(),
+            var normalizedGtin = CanonicalProductIdentifier.NormalizeValue(eanOrUpc);
+            var barcodeMatch = await canonicalProducts.FindActiveByIdentifierAsync(
+                ProductIdentifierType.Gtin,
+                normalizedGtin,
+                normalizedBrand: null,
+                excludedIds,
                 cancellationToken);
+
+            if (barcodeMatch is null)
+            {
+                var legacyBarcodeMatch = await canonicalProducts.GetByEanOrUpcAsync(eanOrUpc, cancellationToken);
+                if (legacyBarcodeMatch is not null && !excludedIds.Contains(legacyBarcodeMatch.Id))
+                {
+                    barcodeMatch = legacyBarcodeMatch;
+                }
+            }
 
             if (barcodeMatch is not null)
             {
                 listing.MatchTo(barcodeMatch.Id, 1.000m, MatchAlgorithm.ExactBarcode, now);
+                await canonicalProducts.AddIdentifiersIfMissingAsync(barcodeMatch.Id, identifiers, now, cancellationToken);
+                await canonicalProducts.SaveChangesAsync(cancellationToken);
                 await storeListings.SaveChangesAsync(cancellationToken);
 
                 return Result.Ok(new ResolveListingMatchResponse(
@@ -53,18 +78,51 @@ public sealed class ResolveListingMatchHandler(
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(listing.RawBrand) &&
-            (!string.IsNullOrWhiteSpace(command.Model) || !string.IsNullOrWhiteSpace(command.Mpn)))
+        if (brand is not null && (mpn is not null || model is not null))
         {
-            var specMatch = await canonicalProducts.GetByBrandAndModelOrMpnAsync(
-                listing.RawBrand.Trim(),
-                command.Model?.Trim(),
-                command.Mpn?.Trim(),
-                cancellationToken);
+            CanonicalProduct? specMatch = null;
+
+            if (mpn is not null)
+            {
+                var normalizedMpn = CanonicalProductIdentifier.NormalizeValue(mpn);
+                specMatch = await canonicalProducts.FindActiveByIdentifierAsync(
+                    ProductIdentifierType.Mpn,
+                    normalizedMpn,
+                    normalizedBrand,
+                    excludedIds,
+                    cancellationToken);
+            }
+
+            if (specMatch is null && model is not null)
+            {
+                var normalizedModel = CanonicalProductIdentifier.NormalizeValue(model);
+                specMatch = await canonicalProducts.FindActiveByIdentifierAsync(
+                    ProductIdentifierType.ModelNumber,
+                    normalizedModel,
+                    normalizedBrand,
+                    excludedIds,
+                    cancellationToken);
+            }
+
+            if (specMatch is null)
+            {
+                var legacySpecMatch = await canonicalProducts.GetByBrandAndModelOrMpnAsync(
+                    brand,
+                    model,
+                    mpn,
+                    cancellationToken);
+
+                if (legacySpecMatch is not null && !excludedIds.Contains(legacySpecMatch.Id))
+                {
+                    specMatch = legacySpecMatch;
+                }
+            }
 
             if (specMatch is not null)
             {
                 listing.MatchTo(specMatch.Id, 0.980m, MatchAlgorithm.SpecFingerprint, now);
+                await canonicalProducts.AddIdentifiersIfMissingAsync(specMatch.Id, identifiers, now, cancellationToken);
+                await canonicalProducts.SaveChangesAsync(cancellationToken);
                 await storeListings.SaveChangesAsync(cancellationToken);
 
                 return Result.Ok(new ResolveListingMatchResponse(
@@ -79,16 +137,21 @@ public sealed class ResolveListingMatchHandler(
 
         var candidates = await productSearch.SearchCandidatesAsync(
             listing.RawTitle,
-            listing.RawBrand,
+            brand,
             listing.RawAttributesJson,
             maxCandidates: 5,
             cancellationToken);
 
-        var topCandidate = candidates.OrderByDescending(c => c.MatchScore).FirstOrDefault();
+        var topCandidate = candidates
+            .Where(c => !excludedIds.Contains(c.CanonicalProductId))
+            .OrderByDescending(c => c.MatchScore)
+            .FirstOrDefault();
 
         if (topCandidate is not null && topCandidate.MatchScore >= 0.85m)
         {
             listing.MatchTo(topCandidate.CanonicalProductId, topCandidate.MatchScore, MatchAlgorithm.AiEmbedding, now);
+            await canonicalProducts.AddIdentifiersIfMissingAsync(topCandidate.CanonicalProductId, identifiers, now, cancellationToken);
+            await canonicalProducts.SaveChangesAsync(cancellationToken);
             await storeListings.SaveChangesAsync(cancellationToken);
 
             return Result.Ok(new ResolveListingMatchResponse(
@@ -114,19 +177,19 @@ public sealed class ResolveListingMatchHandler(
                 CreatedNewCanonical: false));
         }
 
-        var brand = string.IsNullOrWhiteSpace(listing.RawBrand) ? "GENERIC" : listing.RawBrand.Trim();
-        var brandPrefix = brand.Length >= 4 ? brand[..4].ToUpperInvariant() : brand.ToUpperInvariant();
+        var skuBrand = brand ?? "UNBR";
+        var brandPrefix = skuBrand.Length >= 4 ? skuBrand[..4].ToUpperInvariant() : skuBrand.ToUpperInvariant();
         var masterSku = $"MERC-{brandPrefix}-{Guid.NewGuid():N}"[..28].ToUpperInvariant();
 
         var newCanonicalResult = CanonicalProduct.Create(
             masterSku,
             listing.RawTitle,
             brand,
-            command.Model,
-            command.EanOrUpc,
-            command.Mpn,
-            command.CategoryPath,
-            listing.RawAttributesJson,
+            model,
+            eanOrUpc,
+            mpn,
+            categoryPath,
+            extracted.SanitizedCanonicalSpecsJson,
             now);
 
         if (newCanonicalResult.IsFailure)
@@ -138,7 +201,9 @@ public sealed class ResolveListingMatchHandler(
         await canonicalProducts.AddAsync(newCanonical, cancellationToken);
         await canonicalProducts.SaveChangesAsync(cancellationToken);
 
-        listing.MatchTo(newCanonical.Id, 1.000m, MatchAlgorithm.Manual, now);
+        await canonicalProducts.AddIdentifiersIfMissingAsync(newCanonical.Id, identifiers, now, cancellationToken);
+        listing.MatchTo(newCanonical.Id, 1.000m, MatchAlgorithm.NewCanonical, now);
+        await canonicalProducts.SaveChangesAsync(cancellationToken);
         await storeListings.SaveChangesAsync(cancellationToken);
 
         return Result.Ok(new ResolveListingMatchResponse(
@@ -148,5 +213,41 @@ public sealed class ResolveListingMatchHandler(
             listing.MatchConfidence,
             listing.MatchAlgorithm,
             CreatedNewCanonical: true));
+    }
+
+    private static string? FirstNonEmpty(string? primary, string? fallback)
+    {
+        if (!string.IsNullOrWhiteSpace(primary))
+        {
+            return primary.Trim();
+        }
+
+        return string.IsNullOrWhiteSpace(fallback) ? null : fallback.Trim();
+    }
+
+    private static List<(ProductIdentifierType Type, string Value, string? Brand)> BuildIdentifierList(
+        string? eanOrUpc,
+        string? mpn,
+        string? model,
+        string? brand)
+    {
+        var list = new List<(ProductIdentifierType, string, string?)>();
+
+        if (!string.IsNullOrWhiteSpace(eanOrUpc))
+        {
+            list.Add((ProductIdentifierType.Gtin, eanOrUpc, brand));
+        }
+
+        if (!string.IsNullOrWhiteSpace(mpn))
+        {
+            list.Add((ProductIdentifierType.Mpn, mpn, brand));
+        }
+
+        if (!string.IsNullOrWhiteSpace(model))
+        {
+            list.Add((ProductIdentifierType.ModelNumber, model, brand));
+        }
+
+        return list;
     }
 }

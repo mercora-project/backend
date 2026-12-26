@@ -32,6 +32,7 @@ public static class CatalogEndpoints
 
         var productsGroup = group.MapGroup("/products")
             .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = ApiKeyAuthenticationDefaults.AuthenticationScheme })
+            .RequireRateLimiting("b2b-api")
             .AddEndpointFilter<QuotaDeductionFilter>();
 
         productsGroup.MapGet("/search", async Task<IResult> (
@@ -39,12 +40,13 @@ public static class CatalogEndpoints
             string? brand,
             string? category,
             string? currency,
+            string? country,
             int? page,
             int? pageSize,
             Mercora.Application.Catalog.SearchProducts.SearchProductsHandler handler,
             CancellationToken ct) =>
         {
-            var query = new Mercora.Application.Catalog.SearchProducts.SearchProductsQuery(q, brand, category, page ?? 1, pageSize ?? 20, currency ?? "AED");
+            var query = new Mercora.Application.Catalog.SearchProducts.SearchProductsQuery(q, brand, category, page ?? 1, pageSize ?? 20, currency ?? "AED", country);
             var result = await handler.HandleAsync(query, ct);
             return result.IsSuccess
                 ? TypedResults.Ok(result.Value)
@@ -54,10 +56,11 @@ public static class CatalogEndpoints
         productsGroup.MapGet("/{id:guid}", async Task<IResult> (
             Guid id,
             string? currency,
+            string? country,
             GetCanonicalProductByIdHandler handler,
             CancellationToken ct) =>
         {
-            var result = await handler.HandleAsync(new GetCanonicalProductByIdQuery(id, currency ?? "AED"), ct);
+            var result = await handler.HandleAsync(new GetCanonicalProductByIdQuery(id, currency ?? "AED", country), ct);
             return result.IsSuccess
                 ? TypedResults.Ok(result.Value)
                 : result.Error.ToResult();
@@ -66,16 +69,18 @@ public static class CatalogEndpoints
         productsGroup.MapGet("/{id:guid}/price-history", async Task<IResult> (
             Guid id,
             string? currency,
+            string? country,
             Mercora.Application.Catalog.GetProductPriceHistory.GetProductPriceHistoryHandler handler,
             CancellationToken ct) =>
         {
-            var result = await handler.HandleAsync(new Mercora.Application.Catalog.GetProductPriceHistory.GetProductPriceHistoryQuery(id, currency ?? "AED"), ct);
+            var result = await handler.HandleAsync(new Mercora.Application.Catalog.GetProductPriceHistory.GetProductPriceHistoryQuery(id, currency ?? "AED", country), ct);
             return result.IsSuccess
                 ? TypedResults.Ok(result.Value)
                 : result.Error.ToResult();
         });
 
-        var listingsGroup = group.MapGroup("/listings");
+        var listingsGroup = group.MapGroup("/listings")
+            .AddEndpointFilter<InternalApiKeyFilter>();
 
         listingsGroup.MapPost("/ingest-batch", async Task<IResult> (
             IReadOnlyList<Mercora.Application.Ingestion.ScrapedListingRecord> batch,
@@ -101,10 +106,16 @@ public static class CatalogEndpoints
             Guid id,
             ResolveListingMatchRequest request,
             ResolveListingMatchHandler handler,
+            IProductIndexService indexService,
             CancellationToken ct) =>
         {
-            var command = new ResolveListingMatchCommand(id, request.EanOrUpc, request.Model, request.Mpn);
+            var command = new ResolveListingMatchCommand(id, request.EanOrUpc, request.Model, request.Mpn, request.CategoryPath);
             var result = await handler.HandleAsync(command, ct);
+            if (result.IsSuccess && result.Value.CanonicalProductId.HasValue)
+            {
+                await indexService.SyncProductsByIdsAsync([result.Value.CanonicalProductId.Value], ct);
+            }
+
             return result.IsSuccess
                 ? TypedResults.Ok(result.Value)
                 : result.Error.ToResult();
@@ -169,7 +180,7 @@ public static class CatalogEndpoints
     }
 }
 
-public sealed record ResolveListingMatchRequest(string? EanOrUpc, string? Model, string? Mpn);
+public sealed record ResolveListingMatchRequest(string? EanOrUpc, string? Model, string? Mpn, string? CategoryPath = null);
 
 public sealed record StoreListingDetailResponse(
     Guid Id,
@@ -199,12 +210,12 @@ public sealed record StoreListingDetailResponse(
 public sealed record ListingCurrentPricePeriodDto(
     long Id,
     string Currency,
-    decimal Price,
+    decimal? Price,
     decimal? OriginalPrice,
     decimal? PriceUsd,
     decimal? OriginalPriceUsd,
     decimal? FxRateUsed,
-    decimal PriceAed,
+    decimal? PriceAed,
     decimal? OriginalPriceAed,
     decimal? DiscountPercent,
     DateTimeOffset StartedAt,
